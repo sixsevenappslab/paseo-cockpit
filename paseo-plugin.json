@@ -1,0 +1,20 @@
+{
+  "id": "cockpit",
+  "name": "Cockpit",
+  "description": "Monitor all Paseo coding sessions, official account quotas, harness configs, and batch actions from one screen or full-height sidebar view.",
+  "icon": "assets/icon.png",
+  "media": [
+    "assets/dashboard-en.png",
+    "assets/sidebar-en.png",
+    "assets/settings-en.png"
+  ],
+  "requirements": {
+    "paseo": ">=0.22.1"
+  },
+  "translations": {
+    "es": {
+      "name": "Cockpit",
+      "description": "Supervisa todas las sesiones de Paseo, cuotas oficiales de cuenta, tamaño del harness y acciones en lote desde una pantalla o vista lateral completa."
+    }
+  }
+}

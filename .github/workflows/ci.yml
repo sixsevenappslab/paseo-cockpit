@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - name: Install
+        run: npm ci --ignore-scripts
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Client React Native no-DOM guard
+        run: "! grep -rnE 'document\\.|window\\.(location|document|history|navigator|localStorage|sessionStorage|open|innerWidth|innerHeight|addEventListener|removeEventListener|matchMedia|requestAnimationFrame|screen|devicePixelRatio)|localStorage|navigator\\.|className=|onClick=' client/ --exclude=web.ts"
