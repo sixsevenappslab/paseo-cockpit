@@ -15,6 +15,7 @@ import {
   DEFAULT_COCKPIT_SETTINGS,
   type CockpitSettingsT,
 } from "./shared/settings";
+import { createAbliterationUsageSource } from "./server/abliteration-usage";
 import { createActionServices } from "./server/act";
 import { createOverview } from "./server/overview";
 import { defaultPaseoHome } from "./server/paseo-cli";
@@ -64,6 +65,16 @@ export default function contribute(server: PluginServerContext) {
     }),
   ];
 
+  if (typeof server.registerUsageSource === "function") {
+    server.registerUsageSource(
+      createAbliterationUsageSource({
+        isEnabled: async () => {
+          await readySettings;
+          return getSettings().abliterationUsageEnabled;
+        },
+      }),
+    );
+  }
   server.handle(overview, async (input, { paseo }) => {
     await readySettings;
     rememberLocale(input.locale);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  accountBalanceView,
   accountWindowView,
   actionDisabled,
   ageLabel,
@@ -145,6 +146,11 @@ test("English catalog and English runtime outputs contain zero Spanish text leak
       ),
       accountWindowView(
         { id: "weekly", label: "Weekly", usedPct: 20, remainingPct: 80, resetsAt: new Date(NOW_MS + 3600_000).toISOString() },
+        NOW_MS,
+        "en",
+      ).value,
+      accountBalanceView(
+        { id: "credits", label: "Credits", used: 2.5, remaining: 17.5, limit: 20, unit: "usd", tone: "ok" },
         NOW_MS,
         "en",
       ).value,

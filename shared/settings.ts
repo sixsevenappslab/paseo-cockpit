@@ -32,6 +32,7 @@ export const CockpitSettingsSchema = z.object({
   readClaudeTranscripts: z.boolean().default(false),
   queryGitHubPr: z.boolean().default(true),
   usageSnapshotEnabled: z.boolean().default(false),
+  abliterationUsageEnabled: z.boolean().default(true),
 });
 export type CockpitSettingsT = z.infer<typeof CockpitSettingsSchema>;
 

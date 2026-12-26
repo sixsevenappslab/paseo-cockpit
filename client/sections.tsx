@@ -35,6 +35,7 @@ import {
 import { resolveHarnessBrand } from "./harness-logos";
 import {
   actionDisabled,
+  accountBalanceView,
   ageLabel,
   contextView,
   gitView,
@@ -1000,6 +1001,7 @@ function AccountQuotaBlock({
   const fresh = Number.isFinite(fetchedMs) && nowMs - fetchedMs < 15 * 60_000;
   const available =
     account.status === "available" && (account.refresh === "manual" || fresh);
+  const balances = account.balances ?? [];
   return (
     <View
       style={{
@@ -1027,57 +1029,113 @@ function AccountQuotaBlock({
               ? t(lang, "quota.error")
               : t(lang, "quota.unavailable")}
         </Text>
-      ) : account.windows.length === 0 ? (
+      ) : account.windows.length === 0 && balances.length === 0 ? (
         <Text style={s.muted}>{t(lang, "quota.noWindows")}</Text>
       ) : (
-        account.windows.map((window) => {
-          const view = accountWindowView(window, nowMs, lang);
-          const color =
-            view.used == null
-              ? theme.colors.foregroundMuted
-              : view.used >= 95
-                ? theme.colors.statusDanger
-                : view.used >= 80
-                  ? theme.colors.statusWarning
-                  : theme.colors.statusSuccess;
-          return (
-            <View key={window.id} style={{ gap: 4 }}>
-              <Text style={s.muted}>{view.label}</Text>
-              <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>
-                {view.value}
-              </Text>
-              {view.used !== null ? (
-                <View
-                  accessibilityRole="progressbar"
-                  accessibilityLabel={t(lang, "quota.progressA11y", {
-                    source: account.sourceLabel,
-                    label: view.label,
-                  })}
-                  accessibilityValue={{
-                    min: 0,
-                    max: 100,
-                    now: Math.min(100, view.used),
-                  }}
-                  style={{
-                    height: 6,
-                    borderRadius: 3,
-                    backgroundColor: theme.colors.surface2,
-                    overflow: "hidden",
-                  }}
-                >
+        <>
+          {account.windows.map((window) => {
+            const view = accountWindowView(window, nowMs, lang);
+            const color =
+              view.used == null
+                ? theme.colors.foregroundMuted
+                : view.used >= 95
+                  ? theme.colors.statusDanger
+                  : view.used >= 80
+                    ? theme.colors.statusWarning
+                    : theme.colors.statusSuccess;
+            return (
+              <View key={window.id} style={{ gap: 4 }}>
+                <Text style={s.muted}>{view.label}</Text>
+                <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>
+                  {view.value}
+                </Text>
+                {view.used !== null ? (
                   <View
+                    accessibilityRole="progressbar"
+                    accessibilityLabel={t(lang, "quota.progressA11y", {
+                      source: account.sourceLabel,
+                      label: view.label,
+                    })}
+                    accessibilityValue={{
+                      min: 0,
+                      max: 100,
+                      now: Math.min(100, view.used),
+                    }}
                     style={{
                       height: 6,
-                      width: `${Math.min(100, view.used)}%`,
-                      backgroundColor: color,
+                      borderRadius: 3,
+                      backgroundColor: theme.colors.surface2,
+                      overflow: "hidden",
                     }}
-                  />
-                </View>
-              ) : null}
-              {view.reset ? <Text style={s.muted}>{view.reset}</Text> : null}
-            </View>
-          );
-        })
+                  >
+                    <View
+                      style={{
+                        height: 6,
+                        width: `${Math.min(100, view.used)}%`,
+                        backgroundColor: color,
+                      }}
+                    />
+                  </View>
+                ) : null}
+                {view.reset ? <Text style={s.muted}>{view.reset}</Text> : null}
+              </View>
+            );
+          })}
+          {balances.map((balance) => {
+            const view = accountBalanceView(balance, nowMs, lang);
+            const color =
+              view.tone === "danger"
+                ? theme.colors.statusDanger
+                : view.tone === "warning"
+                  ? theme.colors.statusWarning
+                  : view.tone === "ok"
+                    ? theme.colors.statusSuccess
+                    : view.usedPct === null
+                      ? theme.colors.foregroundMuted
+                      : view.usedPct >= 95
+                        ? theme.colors.statusDanger
+                        : view.usedPct >= 80
+                          ? theme.colors.statusWarning
+                          : theme.colors.statusSuccess;
+            return (
+              <View key={balance.id} style={{ gap: 4 }}>
+                <Text style={s.muted}>{view.label}</Text>
+                <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>
+                  {view.value}
+                </Text>
+                {view.usedPct !== null ? (
+                  <View
+                    accessibilityRole="progressbar"
+                    accessibilityLabel={t(lang, "quota.progressA11y", {
+                      source: account.sourceLabel,
+                      label: view.label,
+                    })}
+                    accessibilityValue={{
+                      min: 0,
+                      max: 100,
+                      now: Math.min(100, Math.max(0, view.usedPct)),
+                    }}
+                    style={{
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: theme.colors.surface2,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <View
+                      style={{
+                        height: 6,
+                        width: `${Math.min(100, Math.max(0, view.usedPct))}%`,
+                        backgroundColor: color,
+                      }}
+                    />
+                  </View>
+                ) : null}
+                {view.reset ? <Text style={s.muted}>{view.reset}</Text> : null}
+              </View>
+            );
+          })}
+        </>
       )}
     </View>
   );
@@ -1420,7 +1478,9 @@ export function QuotaSection({
       {reports
         .filter(
           (account) =>
-            !quotaHarness(account.sourceId) && account.windows.length > 0,
+            !quotaHarness(account.sourceId) &&
+            (account.windows.length > 0 ||
+              (account.balances?.length ?? 0) > 0),
         )
         .map((account) => (
           <View key={account.id} style={s.card}>

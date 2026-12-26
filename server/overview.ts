@@ -107,6 +107,7 @@ export function createOverview(
       execFile: deps.execFile,
       nowMs: now,
       getLanguage: () => activeLang,
+      cacheKey: () => String(getSettings().abliterationUsageEnabled),
     });
   const refresher: Refresher | null =
     deps.refresher ??

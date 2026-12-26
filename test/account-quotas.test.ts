@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAccountQuotas } from "../server/account-quotas";
-import { accountWindowView, quotaHarness } from "../client/model";
+import {
+  accountBalanceView,
+  accountWindowView,
+  quotaHarness,
+} from "../client/model";
 import { NOW_MS } from "./helpers";
 
 const entry = (id = "claude:a", usedPct: number | null = 0) => ({
@@ -188,8 +192,143 @@ test("quota display distinguishes zero, unknown, expired and remaining-only wind
   assert.equal(antigravityWeekly.value, "26% used · 74% left");
   assert.equal(quotaHarness("antigravity"), "antigravity");
   assert.equal(quotaHarness("opencode-go"), "opencode");
+  assert.equal(quotaHarness("abliteration-ai"), "opencode");
   assert.equal(quotaHarness("codex"), "codex");
   assert.equal(quotaHarness("copilot"), null);
+});
+
+test("account quotas forward balances, tolerate unknown units/tones, and invalidate on cacheKey change", async () => {
+  let key = "true";
+  let calls = 0;
+  const read = createAccountQuotas({
+    paseoHome: "/tmp/host",
+    nowMs: () => NOW_MS,
+    cacheKey: () => key,
+    execFile: async () => {
+      calls++;
+      return {
+        stdout: JSON.stringify([
+          {
+            ...entry("abliteration-ai:abc"),
+            sourceId: "abliteration-ai",
+            sourceLabel: "abliteration.ai",
+            report: {
+              status: "available",
+              windows: [],
+              balances: [
+                {
+                  id: "credits",
+                  label: "Credits",
+                  used: 2.69,
+                  remaining: 17.31,
+                  limit: 20,
+                  unit: "usd",
+                  tone: "ok",
+                },
+                {
+                  id: "custom",
+                  label: "Custom Units",
+                  remaining: 5,
+                  unit: "compute-units",
+                  tone: "future-tone",
+                },
+              ],
+            },
+          },
+        ]),
+      };
+    },
+  });
+
+  const first = await read();
+  assert.equal(calls, 1);
+  assert.equal(first.status, "ok");
+  assert.equal(first.reports[0].balances?.length, 2);
+  assert.equal(first.reports[0].balances?.[1].unit, "compute-units");
+  assert.equal(first.reports[0].balances?.[1].tone, "default");
+
+  await read();
+  assert.equal(calls, 1);
+
+  key = "false";
+  await read();
+  assert.equal(calls, 2);
+});
+
+test("accountBalanceView formats USD, credits, requests, tokens, and expired balances in EN and ES", () => {
+  const usd = accountBalanceView(
+    {
+      id: "credits",
+      label: "Credits",
+      used: 2.69,
+      remaining: 17.31,
+      limit: 20,
+      unit: "usd",
+      tone: "ok",
+    },
+    NOW_MS,
+    "en",
+  );
+  assert.equal(usd.label, "Credits");
+  assert.equal(usd.value, "$2.69 / $20.00 used · $17.31 left");
+  assert.equal(usd.tone, "ok");
+  assert.ok(usd.usedPct !== null && Math.abs(usd.usedPct - 13.45) < 0.01);
+
+  const usdEs = accountBalanceView(
+    {
+      id: "credits",
+      label: "Credits",
+      used: 2.69,
+      remaining: 17.31,
+      limit: 20,
+      unit: "usd",
+      tone: "ok",
+    },
+    NOW_MS,
+    "es",
+  );
+  assert.equal(usdEs.label, "Créditos");
+  assert.match(usdEs.value, /usado/);
+  assert.match(usdEs.value, /libre/);
+
+  assert.equal(
+    accountBalanceView(
+      { id: "cr", label: "Credits", remaining: 0, unit: "credits", tone: "danger" },
+      NOW_MS,
+      "en",
+    ).value,
+    "0 credits left",
+  );
+  assert.equal(
+    accountBalanceView(
+      { id: "req", label: "Requests", used: 1200, unit: "requests" },
+      NOW_MS,
+      "en",
+    ).value,
+    "1,200 requests used",
+  );
+  assert.equal(
+    accountBalanceView(
+      { id: "tok", label: "Tokens", remaining: 2_500_000, unit: "tokens" },
+      NOW_MS,
+      "en",
+    ).value,
+    "2.5M tokens left",
+  );
+  const expired = accountBalanceView(
+    {
+      id: "credits",
+      label: "Credits",
+      used: 10,
+      limit: 20,
+      unit: "usd",
+      resetsAt: new Date(NOW_MS - 1).toISOString(),
+    },
+    NOW_MS,
+    "en",
+  );
+  assert.equal(expired.usedPct, null);
+  assert.match(expired.value, /pending refresh/);
 });
 
 test("manual-refresh and not_fetched reports parse cleanly without failing account quotas", async () => {
