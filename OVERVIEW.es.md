@@ -25,7 +25,7 @@ Configura el comportamiento por host de daemon en **Settings → Plugins → Coc
 - **Activar snapshot local de uso de tokens:** desactivado por defecto y bloqueado salvo que `COCKPIT_USAGE_SCRIPT` esté definido en el entorno del daemon. No se pueden introducir rutas ejecutables desde los ajustes del cliente.
 - **Consumo y créditos de abliteration.ai:** activado por defecto. Registra la fuente de uso `abliteration-ai` en Paseo y muestra su saldo en USD dentro de la tarjeta `opencode`. Si no hay clave API configurada, no descubre cuentas ni realiza peticiones de red.
 
-Variables de entorno opcionales del daemon: `COCKPIT_USAGE_SCRIPT` (ruta a un script opcional de uso de tokens), `COCKPIT_PYTHON` (intérprete de Python, por defecto `python3`), `COCKPIT_HARNESS_ROOT` (directorio raíz unificado opcional para configuraciones de harness), `ABLIT_KEY` (clave API de respaldo opcional para el saldo de `abliteration.ai` si no está en `auth.json` de OpenCode), `PASEO_HOME` (home alternativo de Paseo), `PASEO_CLI` (ruta alternativa del CLI de Paseo), `XDG_STATE_HOME` y `XDG_CONFIG_HOME`.
+Variables de entorno opcionales del daemon: `COCKPIT_USAGE_SCRIPT` (ruta a un script opcional de uso de tokens), `COCKPIT_PYTHON` (intérprete de Python, por defecto `python3`), `COCKPIT_HARNESS_ROOT` (directorio raíz unificado opcional para configuraciones de harness), `ABLIT_KEY` (clave API opcional para el saldo de `abliteration.ai`, añadida como cuenta cuando difiere de `auth.json` de OpenCode), `PASEO_HOME` (home alternativo de Paseo), `PASEO_CLI` (ruta alternativa del CLI de Paseo), `XDG_STATE_HOME` y `XDG_CONFIG_HOME`.
 
 ## Acceso a datos, almacenamiento y límites
 

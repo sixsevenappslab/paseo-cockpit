@@ -189,6 +189,31 @@ test("session discovery only matches abliteration-ai OpenCode models and model-l
     kind: "opencode-auth",
     path: sessionAuthPath,
   });
+
+  // Session scope without auth.json falls back to ABLIT_KEY only when it matches daemon env.
+  const emptySessionDir = tempDir(cleanups);
+  const envMatched = await source.discover({
+    kind: "session",
+    provider: "opencode",
+    model: "abliteration-ai/arlen-1",
+    env: { HOME: emptySessionDir, ABLIT_KEY: "ak_env_secret" },
+  });
+  assert.equal(envMatched.length, 1);
+  assert.deepEqual(envMatched[0].input, {
+    kind: "env",
+    varName: "ABLIT_KEY",
+  });
+  assert.ok(!JSON.stringify(envMatched).includes("ak_env_secret"));
+
+  assert.deepEqual(
+    await source.discover({
+      kind: "session",
+      provider: "opencode",
+      model: "abliteration-ai/arlen-1",
+      env: { HOME: emptySessionDir, ABLIT_KEY: "ak_other_secret" },
+    }),
+    [],
+  );
 });
 
 test("fetch parses USD credits, computes tone and clamps remaining balance at zero", async () => {
@@ -323,6 +348,38 @@ test("fetch maps HTTP errors, rate limits, invalid JSON, timeout, missing creden
     },
   }).fetch({ kind: "opencode-auth", path: authPath });
   assert.deepEqual(timedOut, {
+    status: "error",
+    error: "Timed out querying abliteration.ai",
+  });
+
+  // Timeout must stay active while reading the HTTP response body.
+  const stalledBody = await createAbliterationUsageSource({
+    timeoutMs: 15,
+    fetchImpl: async (_url, init) => {
+      const signal = init?.signal;
+      return {
+        status: 200,
+        ok: true,
+        headers: new Headers(),
+        json: () =>
+          new Promise((resolve, reject) => {
+            const timer = setTimeout(
+              () => resolve({ data: { total_credits: 20, total_usage: 1 } }),
+              150,
+            );
+            signal?.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(timer);
+                reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+              },
+              { once: true },
+            );
+          }),
+      } as Response;
+    },
+  }).fetch({ kind: "opencode-auth", path: authPath });
+  assert.deepEqual(stalledBody, {
     status: "error",
     error: "Timed out querying abliteration.ai",
   });

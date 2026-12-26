@@ -33,7 +33,7 @@ After installation, open **Settings → Plugins → Cockpit** to configure langu
 | `COCKPIT_USAGE_SCRIPT` | Path to an optional local Python usage snapshot generator. Required before the Settings toggle can be enabled. |
 | `COCKPIT_PYTHON` | Python interpreter override for `COCKPIT_USAGE_SCRIPT` (default: `python3`). |
 | `COCKPIT_HARNESS_ROOT` | Optional unified root directory for harness instructions, skills, and hooks. |
-| `ABLIT_KEY` | Optional fallback API key for the `abliteration.ai` credit balance usage source when not stored in OpenCode's `auth.json`. |
+| `ABLIT_KEY` | Optional API key for the `abliteration.ai` credit balance usage source (added as an account when it differs from OpenCode's `auth.json`). |
 | `PASEO_HOME` | Override Paseo daemon home directory (default: `~/.paseo`). |
 | `PASEO_CLI` | Override path to the `paseo` CLI executable. |
 | `XDG_STATE_HOME` | Override local plugin state directory (default: `~/.local/state`). |

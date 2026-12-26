@@ -139,15 +139,33 @@ export function createAbliterationUsageSource(
           return [];
         }
         const authPath = resolveOpenCodeAuthPath(scope.env);
-        if (!authPath || !readOpenCodeAbliterationKey(authPath)) return [];
-        return [
-          {
-            key: hashAccountKey(`${ABLITERATION_SOURCE_ID}:opencode-auth:${authPath}`),
-            harness: "OpenCode",
-            provider: "opencode",
-            input: { kind: "opencode-auth", path: authPath },
-          },
-        ];
+        if (authPath && readOpenCodeAbliterationKey(authPath)) {
+          return [
+            {
+              key: hashAccountKey(`${ABLITERATION_SOURCE_ID}:opencode-auth:${authPath}`),
+              harness: "OpenCode",
+              provider: "opencode",
+              input: { kind: "opencode-auth", path: authPath },
+            },
+          ];
+        }
+        const sessionEnvKey = scope.env.ABLIT_KEY?.trim() || null;
+        const daemonEnvKey = env.ABLIT_KEY?.trim() || null;
+        if (
+          scope.model !== undefined &&
+          sessionEnvKey &&
+          daemonEnvKey &&
+          sessionEnvKey === daemonEnvKey
+        ) {
+          return [
+            {
+              key: hashAccountKey(`${ABLITERATION_SOURCE_ID}:env:ABLIT_KEY`),
+              label: "ABLIT_KEY",
+              input: { kind: "env", varName: "ABLIT_KEY" },
+            },
+          ];
+        }
+        return [];
       }
 
       const accounts: UsageAccount[] = [];
@@ -194,7 +212,6 @@ export function createAbliterationUsageSource(
         );
       }
 
-      let response: Response;
       let timedOut = false;
       const controller = new AbortController();
       const timer = setTimeout(() => {
@@ -202,104 +219,112 @@ export function createAbliterationUsageSource(
         controller.abort();
       }, timeoutMs);
       try {
-        response = await fetchImpl(creditsUrl, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            Accept: "application/json",
-          },
-          signal: controller.signal,
-        });
-      } catch (err) {
-        const name = (err as { name?: string } | null)?.name;
-        const isTimeout =
-          timedOut || name === "TimeoutError" || name === "AbortError";
+        let response: Response;
+        try {
+          response = await fetchImpl(creditsUrl, {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              Accept: "application/json",
+            },
+            signal: controller.signal,
+          });
+        } catch (err) {
+          const name = (err as { name?: string } | null)?.name;
+          const isTimeout =
+            timedOut || name === "TimeoutError" || name === "AbortError";
+          return {
+            status: "error",
+            error: isTimeout
+              ? "Timed out querying abliteration.ai"
+              : "Could not reach abliteration.ai",
+          };
+        }
+
+        if (response.status === 401 || response.status === 403) {
+          return unavailable({
+            kind: "rejected",
+            status: response.status,
+            ...(input.kind === "opencode-auth"
+              ? { refreshedBy: "opencode" }
+              : {}),
+          });
+        }
+
+        if (response.status === 429 || response.status === 503) {
+          const retryAt = parseRetryAfter(
+            response.headers.get("retry-after"),
+            nowMs(),
+          );
+          return {
+            status: "error",
+            error:
+              response.status === 429
+                ? "Rate limited by abliteration.ai"
+                : "Credit balance temporarily unavailable",
+            ...(retryAt ? { retryAt } : {}),
+          };
+        }
+
+        if (!response.ok) {
+          return {
+            status: "error",
+            error: `abliteration.ai returned HTTP ${response.status}`,
+          };
+        }
+
+        let payload: unknown;
+        try {
+          payload = await response.json();
+        } catch (err) {
+          const name = (err as { name?: string } | null)?.name;
+          const isTimeout =
+            timedOut || name === "TimeoutError" || name === "AbortError";
+          return {
+            status: "error",
+            error: isTimeout
+              ? "Timed out querying abliteration.ai"
+              : "Unexpected response from abliteration.ai",
+          };
+        }
+
+        const parsed = CreditsResponseSchema.safeParse(payload);
+        if (!parsed.success) {
+          return {
+            status: "error",
+            error: "Unexpected response from abliteration.ai",
+          };
+        }
+
+        const { total_credits: totalCredits, total_usage: totalUsage } =
+          parsed.data.data;
+        const limit = totalCredits > 0 ? totalCredits : null;
+        const remaining = Math.max(0, totalCredits - totalUsage);
+        const usedPct = usedPctOf(totalUsage, limit);
+        const tone =
+          limit !== null
+            ? toneFromUsedPct(usedPct)
+            : balanceToneFromRemaining(remaining);
+
         return {
-          status: "error",
-          error: isTimeout
-            ? "Timed out querying abliteration.ai"
-            : "Could not reach abliteration.ai",
+          status: "available",
+          windows: [],
+          balances: [
+            {
+              id: "credits",
+              label: "Credits",
+              shortLabel: "",
+              used: totalUsage,
+              remaining,
+              limit,
+              unit: "usd",
+              tone,
+            },
+          ],
         };
       } finally {
         clearTimeout(timer);
       }
-
-      if (response.status === 401 || response.status === 403) {
-        return unavailable({
-          kind: "rejected",
-          status: response.status,
-          ...(input.kind === "opencode-auth"
-            ? { refreshedBy: "opencode" }
-            : {}),
-        });
-      }
-
-      if (response.status === 429 || response.status === 503) {
-        const retryAt = parseRetryAfter(
-          response.headers.get("retry-after"),
-          nowMs(),
-        );
-        return {
-          status: "error",
-          error:
-            response.status === 429
-              ? "Rate limited by abliteration.ai"
-              : "Credit balance temporarily unavailable",
-          ...(retryAt ? { retryAt } : {}),
-        };
-      }
-
-      if (!response.ok) {
-        return {
-          status: "error",
-          error: `abliteration.ai returned HTTP ${response.status}`,
-        };
-      }
-
-      let payload: unknown;
-      try {
-        payload = await response.json();
-      } catch {
-        return {
-          status: "error",
-          error: "Unexpected response from abliteration.ai",
-        };
-      }
-
-      const parsed = CreditsResponseSchema.safeParse(payload);
-      if (!parsed.success) {
-        return {
-          status: "error",
-          error: "Unexpected response from abliteration.ai",
-        };
-      }
-
-      const { total_credits: totalCredits, total_usage: totalUsage } =
-        parsed.data.data;
-      const limit = totalCredits > 0 ? totalCredits : null;
-      const remaining = Math.max(0, totalCredits - totalUsage);
-      const usedPct = usedPctOf(totalUsage, limit);
-      const tone =
-        limit !== null
-          ? toneFromUsedPct(usedPct)
-          : balanceToneFromRemaining(remaining);
-
-      return {
-        status: "available",
-        windows: [],
-        balances: [
-          {
-            id: "credits",
-            label: "Credits",
-            shortLabel: "",
-            used: totalUsage,
-            remaining,
-            limit,
-            unit: "usd",
-            tone,
-          },
-        ],
-      };
     },
   };
 }

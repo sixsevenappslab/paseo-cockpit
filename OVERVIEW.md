@@ -25,7 +25,7 @@ Configure behavior per daemon host under **Settings → Plugins → Cockpit**:
 - **Enable local token usage snapshot:** off by default and disabled unless `COCKPIT_USAGE_SCRIPT` is set in the daemon environment. Executable paths cannot be configured from client Settings.
 - **abliteration.ai credit balance:** on by default. Registers an `abliteration-ai` usage source in Paseo and renders its USD credit balance under the `opencode` card. If an API key is absent, discovery returns no accounts and sends no network requests.
 
-Optional daemon environment variables: `COCKPIT_USAGE_SCRIPT` (path to an optional token-usage snapshot script), `COCKPIT_PYTHON` (Python interpreter override, defaults to `python3`), `COCKPIT_HARNESS_ROOT` (unified directory override for harness configs), `ABLIT_KEY` (optional fallback API key for `abliteration.ai` credit balance when not present in OpenCode's `auth.json`), `PASEO_HOME` (Paseo daemon home override), `PASEO_CLI` (Paseo CLI path override), `XDG_STATE_HOME`, and `XDG_CONFIG_HOME`.
+Optional daemon environment variables: `COCKPIT_USAGE_SCRIPT` (path to an optional token-usage snapshot script), `COCKPIT_PYTHON` (Python interpreter override, defaults to `python3`), `COCKPIT_HARNESS_ROOT` (unified directory override for harness configs), `ABLIT_KEY` (optional API key for `abliteration.ai` credit balance, added as an account when it differs from OpenCode's `auth.json`), `PASEO_HOME` (Paseo daemon home override), `PASEO_CLI` (Paseo CLI path override), `XDG_STATE_HOME`, and `XDG_CONFIG_HOME`.
 
 ## Data access, storage, and limits
 
