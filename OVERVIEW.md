@@ -23,8 +23,9 @@ Configure behavior per daemon host under **Settings → Plugins → Cockpit**:
 - **Read Claude Code transcripts:** off by default. When enabled, reads up to 512 KiB from the tail of matching files under `~/.claude/projects` to detect worktree working directories.
 - **Query GitHub pull requests:** on by default. Runs `gh pr list` on non-default branches to show PR badges.
 - **Enable local token usage snapshot:** off by default and disabled unless `COCKPIT_USAGE_SCRIPT` is set in the daemon environment. Executable paths cannot be configured from client Settings.
+- **abliteration.ai credit balance:** on by default. Registers an `abliteration-ai` usage source in Paseo and renders its USD credit balance under the `opencode` card. If an API key is absent, discovery returns no accounts and sends no network requests.
 
-Optional daemon environment variables: `COCKPIT_USAGE_SCRIPT` (path to an optional token-usage snapshot script), `COCKPIT_PYTHON` (Python interpreter override, defaults to `python3`), `COCKPIT_HARNESS_ROOT` (unified directory override for harness configs), `PASEO_HOME` (Paseo daemon home override), `PASEO_CLI` (Paseo CLI path override), `XDG_STATE_HOME`, and `XDG_CONFIG_HOME`.
+Optional daemon environment variables: `COCKPIT_USAGE_SCRIPT` (path to an optional token-usage snapshot script), `COCKPIT_PYTHON` (Python interpreter override, defaults to `python3`), `COCKPIT_HARNESS_ROOT` (unified directory override for harness configs), `ABLIT_KEY` (optional API key for `abliteration.ai` credit balance, added as an account when it differs from OpenCode's `auth.json`), `PASEO_HOME` (Paseo daemon home override), `PASEO_CLI` (Paseo CLI path override), `XDG_STATE_HOME`, and `XDG_CONFIG_HOME`.
 
 ## Data access, storage, and limits
 
@@ -38,7 +39,8 @@ Cockpit runs these daemon subprocesses using `execFile` without a shell:
 
 Local file reads on the daemon host:
 
-- CLI login metadata (`~/.claude/.credentials.json`, `~/.codex/auth.json`, `~/.local/share/opencode/auth.json`, `~/.gemini/antigravity-cli/antigravity-oauth-token`): checks existence, file size, modification time, and read-permission mode bits only. Credential contents are never read or displayed. Login OK means the file exists and is recent, not that the provider still accepts it.
+- CLI login metadata (`~/.claude/.credentials.json`, `~/.codex/auth.json`, `~/.local/share/opencode/auth.json`, `~/.gemini/antigravity-cli/antigravity-oauth-token`): checks existence, file size, modification time, and read-permission mode bits only. Login OK means the file exists and is recent, not that the provider still accepts it.
+- abliteration.ai usage source (when enabled): reads only the `abliteration-ai` key from `${XDG_DATA_HOME:-~/.local/share}/opencode/auth.json` (or `ABLIT_KEY` from the daemon environment) strictly to send a bearer-authenticated `GET https://api.abliteration.ai/v1/credits` request. The key is never returned in inputs, reports, logs, or UI.
 - Harness size and config: counts instruction files, skill entries, and hook keys in JSON configuration files under standard user directories (or `COCKPIT_HARNESS_ROOT`).
 - Claude Code transcripts: reads up to 512 KiB from the tail of matching `.jsonl` files under `~/.claude/projects` only when **Read Claude Code transcripts** is enabled.
 

@@ -141,6 +141,22 @@ export const HarnessSize = z.object({
 });
 export type HarnessSizeT = z.infer<typeof HarnessSize>;
 
+export const AccountBalance = z.object({
+  id: z.string(),
+  label: z.string(),
+  shortLabel: z.string().optional(),
+  used: z.number().finite().nullable().optional(),
+  remaining: z.number().finite().nullable().optional(),
+  limit: z.number().finite().nullable().optional(),
+  unit: z.string(),
+  resetsAt: z.string().nullable().optional(),
+  tone: z
+    .enum(["default", "ok", "warning", "danger"])
+    .catch("default")
+    .optional(),
+});
+export type AccountBalanceT = z.infer<typeof AccountBalance>;
+
 export const AccountQuota = z.object({
   id: z.string(),
   sourceId: z.string(),
@@ -159,6 +175,7 @@ export const AccountQuota = z.object({
       resetsAt: z.string().nullable().optional(),
     }),
   ),
+  balances: z.array(AccountBalance).optional(),
 });
 export type AccountQuotaT = z.infer<typeof AccountQuota>;
 export const AccountQuotas = z.object({

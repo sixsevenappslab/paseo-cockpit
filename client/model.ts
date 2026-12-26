@@ -1,4 +1,5 @@
 import type {
+  AccountBalanceT,
   ActionT,
   ActInputT,
   PreparationT,
@@ -718,9 +719,117 @@ export function modelBadgeLabel(model: string): string {
 
 export function quotaHarness(sourceId: string): string | null {
   if (["claude", "codex", "antigravity"].includes(sourceId)) return sourceId;
-  if (sourceId === "opencode" || sourceId.startsWith("opencode-"))
+  if (
+    sourceId === "opencode" ||
+    sourceId.startsWith("opencode-") ||
+    sourceId === "abliteration-ai"
+  )
     return "opencode";
   return null;
+}
+
+export function formatBalanceAmount(
+  amount: number,
+  unit: string,
+  lang: Language = "en",
+): string {
+  const locale = lang === "es" ? "es-ES" : "en-US";
+  if (unit === "usd") {
+    return `$${amount.toLocaleString(locale, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: amount > 0 && amount < 0.01 ? 4 : 2,
+    })}`;
+  }
+  if (unit === "tokens") return `${formatTokens(amount)} tokens`;
+  if (unit === "credits") {
+    return `${amount.toLocaleString(locale, {
+      maximumFractionDigits: 2,
+    })} ${t(lang, "quota.unitCredits")}`;
+  }
+  if (unit === "requests") {
+    return `${amount.toLocaleString(locale, {
+      maximumFractionDigits: 0,
+    })} ${t(lang, "quota.unitRequests")}`;
+  }
+  return `${amount.toLocaleString(locale, {
+    maximumFractionDigits: 2,
+  })} ${unit}`;
+}
+
+export function accountBalanceView(
+  balance: AccountBalanceT,
+  nowMs: number,
+  lang: Language = "en",
+) {
+  const resetMs = balance.resetsAt ? Date.parse(balance.resetsAt) : NaN;
+  const expired = Number.isFinite(resetMs) && resetMs <= nowMs;
+  const used =
+    typeof balance.used === "number" && Number.isFinite(balance.used)
+      ? balance.used
+      : null;
+  const remaining =
+    typeof balance.remaining === "number" && Number.isFinite(balance.remaining)
+      ? balance.remaining
+      : null;
+  const limit =
+    typeof balance.limit === "number" &&
+    Number.isFinite(balance.limit) &&
+    balance.limit > 0
+      ? balance.limit
+      : null;
+  const rawLabel = balance.label.trim();
+  const label =
+    rawLabel.toLowerCase() === "credits"
+      ? t(lang, "quota.balanceCredits")
+      : rawLabel || balance.id;
+  const locale = lang === "es" ? "es-ES" : "en-US";
+  const effectiveRemaining =
+    remaining ?? (used !== null && limit !== null ? Math.max(0, limit - used) : null);
+  let value: string;
+  if (expired) {
+    value = t(lang, "quota.windowResetPending");
+  } else if (used !== null && limit !== null && effectiveRemaining !== null) {
+    value = t(lang, "quota.balanceUsedOfLimit", {
+      used: formatBalanceAmount(used, balance.unit, lang),
+      limit: formatBalanceAmount(limit, balance.unit, lang),
+      remaining: formatBalanceAmount(effectiveRemaining, balance.unit, lang),
+    });
+  } else if (used !== null && remaining !== null) {
+    value = t(lang, "quota.balanceUsedAndLeft", {
+      used: formatBalanceAmount(used, balance.unit, lang),
+      remaining: formatBalanceAmount(remaining, balance.unit, lang),
+    });
+  } else if (remaining !== null) {
+    value = t(lang, "quota.balanceLeftOnly", {
+      remaining: formatBalanceAmount(remaining, balance.unit, lang),
+    });
+  } else if (used !== null) {
+    value = t(lang, "quota.balanceUsedOnly", {
+      used: formatBalanceAmount(used, balance.unit, lang),
+    });
+  } else {
+    value = t(lang, "quota.windowUnavailable");
+  }
+  const usedPct =
+    !expired && used !== null && limit !== null ? (used / limit) * 100 : null;
+  return {
+    label,
+    value,
+    usedPct,
+    tone: balance.tone ?? "default",
+    reset:
+      Number.isFinite(resetMs) && !expired
+        ? t(lang, "quota.windowResetIn", {
+            duration: durationLabel((resetMs - nowMs) / 1000, lang),
+            date: new Date(resetMs).toLocaleString(locale, {
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          })
+        : null,
+  };
 }
 
 const GENERIC_WINDOW_LABELS = new Set([

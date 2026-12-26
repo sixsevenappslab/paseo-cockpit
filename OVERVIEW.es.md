@@ -23,8 +23,9 @@ Configura el comportamiento por host de daemon en **Settings → Plugins → Coc
 - **Leer transcripts de Claude Code:** desactivado por defecto. Al activarlo, lee hasta 512 KiB del final de los ficheros coincidentes en `~/.claude/projects` para detectar directorios de worktrees.
 - **Consultar pull requests de GitHub:** activado por defecto. Ejecuta `gh pr list` en ramas no principales para mostrar insignias de PR.
 - **Activar snapshot local de uso de tokens:** desactivado por defecto y bloqueado salvo que `COCKPIT_USAGE_SCRIPT` esté definido en el entorno del daemon. No se pueden introducir rutas ejecutables desde los ajustes del cliente.
+- **Consumo y créditos de abliteration.ai:** activado por defecto. Registra la fuente de uso `abliteration-ai` en Paseo y muestra su saldo en USD dentro de la tarjeta `opencode`. Si no hay clave API configurada, no descubre cuentas ni realiza peticiones de red.
 
-Variables de entorno opcionales del daemon: `COCKPIT_USAGE_SCRIPT` (ruta a un script opcional de uso de tokens), `COCKPIT_PYTHON` (intérprete de Python, por defecto `python3`), `COCKPIT_HARNESS_ROOT` (directorio raíz unificado opcional para configuraciones de harness), `PASEO_HOME` (home alternativo de Paseo), `PASEO_CLI` (ruta alternativa del CLI de Paseo), `XDG_STATE_HOME` y `XDG_CONFIG_HOME`.
+Variables de entorno opcionales del daemon: `COCKPIT_USAGE_SCRIPT` (ruta a un script opcional de uso de tokens), `COCKPIT_PYTHON` (intérprete de Python, por defecto `python3`), `COCKPIT_HARNESS_ROOT` (directorio raíz unificado opcional para configuraciones de harness), `ABLIT_KEY` (clave API opcional para el saldo de `abliteration.ai`, añadida como cuenta cuando difiere de `auth.json` de OpenCode), `PASEO_HOME` (home alternativo de Paseo), `PASEO_CLI` (ruta alternativa del CLI de Paseo), `XDG_STATE_HOME` y `XDG_CONFIG_HOME`.
 
 ## Acceso a datos, almacenamiento y límites
 
@@ -38,7 +39,8 @@ Cockpit ejecuta estos subprocesos en el daemon mediante `execFile` sin shell:
 
 Lecturas de ficheros locales en el host del daemon:
 
-- Metadatos de login de CLIs (`~/.claude/.credentials.json`, `~/.codex/auth.json`, `~/.local/share/opencode/auth.json`, `~/.gemini/antigravity-cli/antigravity-oauth-token`): comprueba solo existencia, tamaño, fecha de modificación y bits de permiso de lectura. Nunca lee ni muestra el contenido de las credenciales. Login OK significa que el fichero existe y es reciente, no que el proveedor siga aceptándolo.
+- Metadatos de login de CLIs (`~/.claude/.credentials.json`, `~/.codex/auth.json`, `~/.local/share/opencode/auth.json`, `~/.gemini/antigravity-cli/antigravity-oauth-token`): comprueba solo existencia, tamaño, fecha de modificación y bits de permiso de lectura. Login OK significa que el fichero existe y es reciente, no que el proveedor siga aceptándolo.
+- Fuente de uso de abliteration.ai (si está activa): lee únicamente la clave `abliteration-ai` de `${XDG_DATA_HOME:-~/.local/share}/opencode/auth.json` (o `ABLIT_KEY` del entorno del daemon) solo para enviar `GET https://api.abliteration.ai/v1/credits` con cabecera Bearer. La clave nunca se incluye en entradas, informes, logs ni interfaz.
 - Tamaño y configuración del harness: cuenta ficheros de instrucciones, entradas de skills y claves de hooks en ficheros JSON de los directorios estándar de usuario (o `COCKPIT_HARNESS_ROOT`).
 - Transcripts de Claude Code: lee hasta 512 KiB del final de ficheros `.jsonl` coincidentes bajo `~/.claude/projects` solo cuando **Leer transcripts de Claude Code** está activado.
 

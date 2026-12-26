@@ -30,6 +30,7 @@ test("cockpitSettings schema parses {} into safe JSON-compatible defaults", () =
   assert.equal(parsed.readClaudeTranscripts, false);
   assert.equal(parsed.queryGitHubPr, true);
   assert.equal(parsed.usageSnapshotEnabled, false);
+  assert.equal(parsed.abliterationUsageEnabled, true);
   assert.equal(z.json().safeParse(parsed).success, true);
   assert.equal(cockpitSettings.scope, "host");
   assert.equal(cockpitSettings.version, 1);

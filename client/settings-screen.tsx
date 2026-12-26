@@ -295,6 +295,15 @@ export function CockpitSettingsScreen({ theme, host, layout }: PluginSurfaceProp
               setDraft((prev) => ({ ...prev, usageSnapshotEnabled }));
             }}
           />
+          <SettingsSwitch
+            label={t(lang, "settings.abliterationUsageLabel")}
+            hint={t(lang, "settings.abliterationUsageHint")}
+            value={draft.abliterationUsageEnabled}
+            onValueChange={(abliterationUsageEnabled) => {
+              setNotice(null);
+              setDraft((prev) => ({ ...prev, abliterationUsageEnabled }));
+            }}
+          />
         </SettingsCard>
       </SettingsSection>
 
