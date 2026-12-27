@@ -151,6 +151,9 @@ const EN = {
   "sessions.quickContinueA11y": "Send continue to {name}",
   "sessions.quickReply": "Reply…",
   "sessions.quickReplyA11y": "Write reply for {name}",
+  "sessions.commands": "Commands for {name}",
+  "sessions.commandA11y": "Run {command} on {name}",
+  "sessions.hostA11y": "Host {host}",
   "sessions.pendingPermission": "waiting for permission",
   "sessions.turnFinished": "turn finished",
   "sessions.incompleteList": "incomplete list",
@@ -170,6 +173,7 @@ const EN = {
   "filters.counter": "{shown} / {total}",
   "filters.counterA11y": "Showing {shown} of {total} sessions",
   "filters.facetHarness": "Harness",
+  "filters.facetHost": "Host",
   "filters.facetState": "State",
   "filters.facetProject": "Project",
   "filters.facetType": "Type",
@@ -230,7 +234,10 @@ const EN = {
   "action.ok": "Send OK",
   "action.shortcut": "Shortcut",
   "action.archive": "Archive",
+  "action.clear": "/clear (fresh session)",
   "action.disabledTmux": "tmux sessions are read-only.",
+  "action.disabledRemote":
+    "Sessions on other hosts can only be opened from here.",
   "action.disabledWorking": "Session is already running.",
   "action.disabledPermission": "Open the conversation to resolve permission.",
   "action.openUnsupported":
@@ -268,10 +275,13 @@ const EN = {
     "This may interrupt or replace the running turn. Work in progress could be left incomplete.",
   "action.warnArchive":
     "Archiving closes the session and stops its work. Paseo may also archive or detach subagents, including internal ones not listed here. History is kept; stopping the current turn cannot be undone.",
+  "action.warnClear":
+    "Opens an empty session with the same workspace, model and mode, then archives this one.",
   "action.ackEffects": "I have read and accept the effects of this operation",
   "action.cancel": "Cancel action",
   "action.archiveAndStop": "Archive and stop",
   "action.confirmArchive": "Confirm archive",
+  "action.confirmClear": "Confirm /clear",
   "action.confirmSend": "Confirm send",
   "action.resultTitle": "Result · {host}",
   "action.refreshSessions": "Refresh sessions",
@@ -390,6 +400,9 @@ const EN = {
   "act.rejectedChanged":
     "Session changed or could not be verified. Review again.",
   "act.archived": "Session archived.",
+  "act.cleared": "Fresh session opened; previous one archived.",
+  "act.errClearSetup":
+    "This session has no known workspace or model to start a fresh one. Nothing was changed.",
   "act.childArchived": "Subagent archived by Paseo.",
   "act.childDetached": "Paseo detached the subagent; it remains open.",
   "act.childUnknown": "Check the subagent status in Paseo.",
@@ -652,6 +665,9 @@ const ES: Record<MessageKey, string> = {
   "sessions.quickContinueA11y": "Enviar continúa a {name}",
   "sessions.quickReply": "Responder…",
   "sessions.quickReplyA11y": "Escribir respuesta para {name}",
+  "sessions.commands": "Comandos para {name}",
+  "sessions.commandA11y": "Ejecutar {command} en {name}",
+  "sessions.hostA11y": "Host {host}",
   "sessions.pendingPermission": "pide permiso",
   "sessions.turnFinished": "turno terminado",
   "sessions.incompleteList": "lista incompleta",
@@ -671,6 +687,7 @@ const ES: Record<MessageKey, string> = {
   "filters.counter": "{shown} / {total}",
   "filters.counterA11y": "Mostrando {shown} de {total} sesiones",
   "filters.facetHarness": "Harness",
+  "filters.facetHost": "Host",
   "filters.facetState": "Estado",
   "filters.facetProject": "Proyecto",
   "filters.facetType": "Tipo",
@@ -731,7 +748,10 @@ const ES: Record<MessageKey, string> = {
   "action.ok": "Enviar OK",
   "action.shortcut": "Atajo",
   "action.archive": "Archivar",
+  "action.clear": "/clear (sesión nueva)",
   "action.disabledTmux": "Las sesiones tmux son de solo lectura.",
+  "action.disabledRemote":
+    "Las sesiones de otros hosts solo se pueden abrir desde aquí.",
   "action.disabledWorking": "La sesión ya está trabajando.",
   "action.disabledPermission": "Abre la conversación para resolver el permiso.",
   "action.openUnsupported":
@@ -771,10 +791,13 @@ const ES: Record<MessageKey, string> = {
     "Puede interrumpir o sustituir el turno que está trabajando. El trabajo en curso puede quedar incompleto.",
   "action.warnArchive":
     "Archivar cierra la sesión y detiene su trabajo. Paseo también puede archivar o separar subagentes, incluidos internos que no aparecen en esta lista. El historial se conserva; detener el turno actual no se puede deshacer.",
+  "action.warnClear":
+    "Abre una sesión vacía con el mismo workspace, modelo y modo, y después archiva esta.",
   "action.ackEffects": "He leído y acepto los efectos de esta operación",
   "action.cancel": "Cancelar acción",
   "action.archiveAndStop": "Archivar y detener",
   "action.confirmArchive": "Confirmar archivo",
+  "action.confirmClear": "Confirmar /clear",
   "action.confirmSend": "Confirmar envío",
   "action.resultTitle": "Resultado · {host}",
   "action.refreshSessions": "Actualizar sesiones",
@@ -908,6 +931,9 @@ const ES: Record<MessageKey, string> = {
   "act.rejectedChanged":
     "La sesión cambió o no pudo verificarse. Revisa de nuevo.",
   "act.archived": "Sesión archivada.",
+  "act.cleared": "Sesión nueva abierta; la anterior quedó archivada.",
+  "act.errClearSetup":
+    "No se conoce el workspace o el modelo de esta sesión para abrir una nueva. No se cambió nada.",
   "act.childArchived": "Subagente archivado por Paseo.",
   "act.childDetached": "Paseo separó el subagente; permanece abierto.",
   "act.childUnknown": "Comprueba el estado del subagente en Paseo.",

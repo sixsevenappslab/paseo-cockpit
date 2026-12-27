@@ -69,7 +69,7 @@ function fixture(cleanups: (() => void)[]) {
         },
       }),
     },
-  } as unknown as Pick<PaseoApi, "agents">;
+  } as unknown as Pick<PaseoApi, "agents" | "workspaces">;
   let windows = [
     win("five_hour", 100, NOW_MS + H),
     win("weekly", 60, NOW_MS + 72 * H),

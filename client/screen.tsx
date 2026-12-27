@@ -70,6 +70,7 @@ import {
   subscribeOptimisticWorking,
   syncLiveRunningSince,
 } from "./live-state";
+import { useMultiHostSessions } from "./remote-hosts";
 import { QuotaSection, SessionsSection, SourceNotes } from "./sections";
 import { resolveSidebarHost, type SidebarViewMode } from "./sidebar-view-model";
 import { WorkspacesSidebarPanel } from "./workspaces-panel";
@@ -752,6 +753,7 @@ function CockpitBody({
     lang,
   );
   const data = query.data;
+  const sessions = useMultiHostSessions(data, host, lang);
   const projectRefs = useProjects();
   const projectsByKey = useMemo(() => {
     const map = new Map<string, ProjectRef>();
@@ -778,13 +780,14 @@ function CockpitBody({
 
   useEffect(() => {
     const { open: ref, n } = params;
-    if (!ref || !n || !data || OPENED_FROM_SIDEBAR.has(n)) return;
+    const rows = (sessions.overview ?? data)?.rows;
+    if (!ref || !n || !rows || OPENED_FROM_SIDEBAR.has(n)) return;
     // A session newer than the cached poll waits for the next refetch.
-    const row = data.rows.find((r) => r.source === "paseo" && r.ref === ref);
+    const row = rows.find((r) => r.source === "paseo" && r.ref === ref);
     if (!row) return;
     OPENED_FROM_SIDEBAR.add(n);
     void actions.open(row);
-  }, [params, data, actions]);
+  }, [params, data, sessions.overview, actions]);
 
   const styles = useMemo(
     () => ({
@@ -828,7 +831,8 @@ function CockpitBody({
             <SourceNotes {...props} overview={data} />
             <SessionsSection
               {...props}
-              overview={data}
+              overview={sessions.overview ?? data}
+              hosts={sessions.hosts}
               actions={actions}
               collapsed={sectionsFold.collapsed}
               onToggleSection={sectionsFold.toggle}

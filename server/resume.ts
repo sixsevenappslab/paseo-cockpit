@@ -388,7 +388,7 @@ export function backoff(checks: number) {
 }
 
 type Actions = Pick<ReturnType<typeof createActions>, "prepare" | "act">;
-type AgentsApi = Pick<PaseoApi, "agents">;
+type AgentsApi = Pick<PaseoApi, "agents" | "workspaces">;
 
 export function createResumeScheduler(deps: {
   dir: string;

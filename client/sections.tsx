@@ -30,6 +30,7 @@ import {
   filtersCriteriaEqual,
   hasActiveFilters,
   sortRows,
+  type HostOption,
   type SessionFilters,
 } from "./filters";
 import { resolveHarnessBrand } from "./harness-logos";
@@ -332,11 +333,13 @@ function SessionRow({
   nowS,
   actions,
   projectRef,
+  showHost = false,
 }: SectionProps & {
   row: RowT;
   nowS: number;
   actions: ReturnType<typeof useSessionActions>;
   projectRef?: ProjectRef;
+  showHost?: boolean;
 }) {
   const s = useStyles(theme, compact);
   const subagents = subagentsLabel(row, lang);
@@ -344,7 +347,9 @@ function SessionRow({
   const settings = sessionSettingsLabel(row, lang)?.split(" · ") ?? [];
   const reasoningPrefix = t(lang, "settings.reasoning", { value: "" });
   const c = theme.colors;
-  const selected = actions.selected.includes(row.ref);
+  const paseo = row.source === "paseo";
+  const remote = Boolean(row.host?.remote);
+  const selected = !remote && actions.selected.includes(row.ref);
   const brand = resolveHarnessBrand(row.harness);
   const providerColor = brand?.color ?? c.accent;
   const contextColor =
@@ -357,7 +362,7 @@ function SessionRow({
     row.state === "blocked"
       ? t(lang, "state.blockedShort")
       : stateLabel(row.state, lang);
-  const paseo = row.source === "paseo";
+  const [commandsOpen, setCommandsOpen] = useState(false);
   const replyHint = row.replyHint ?? null;
   const replyHintColor =
     replyHint?.kind === "ok" || replyHint?.kind === "continue"
@@ -397,7 +402,7 @@ function SessionRow({
             gap: 6,
           }}
         >
-          {paseo ? (
+          {paseo && !remote ? (
             <Pressable
               accessibilityRole="checkbox"
               accessibilityLabel={t(lang, "sessions.selectA11y", {
@@ -511,6 +516,37 @@ function SessionRow({
               </View>
             ) : null}
           </Pressable>
+          {paseo && !remote ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(lang, "sessions.commands", {
+                name: row.name,
+              })}
+              accessibilityState={{ expanded: commandsOpen }}
+              hitSlop={8}
+              onPress={() => setCommandsOpen((open) => !open)}
+              style={{
+                minHeight: 24,
+                minWidth: 24,
+                flexShrink: 0,
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: commandsOpen ? c.accent : c.border,
+              }}
+            >
+              <Text
+                style={{
+                  color: commandsOpen ? c.accent : c.foregroundMuted,
+                  fontSize: 13,
+                  fontWeight: "600",
+                }}
+              >
+                /
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
         <View style={{ minWidth: 0, gap: 3 }}>
           <Pressable
@@ -622,6 +658,14 @@ function SessionRow({
                     : context.maxMillions}
                 </Text>
               ) : null}
+              {(showHost || remote) && row.host ? (
+                <SessionTag
+                  theme={theme}
+                  icon={<Icon name="Server" size={10} color={c.foregroundMuted} />}
+                  label={row.host.label}
+                  color={c.foregroundMuted}
+                />
+              ) : null}
               {row.subagents !== 0 ? (
                 <SessionTag
                   theme={theme}
@@ -669,6 +713,56 @@ function SessionRow({
             <Text style={[s.muted, { fontSize: 11 }]}>
               {t(lang, "sessions.tmuxReadOnly")}
             </Text>
+          ) : null}
+          {commandsOpen && !remote ? (
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: 6,
+                paddingTop: 2,
+              }}
+            >
+              {[
+                ...actions.customShortcuts.map((shortcut) => ({
+                  key: `shortcut:${shortcut.id}`,
+                  label: shortcut.label,
+                  action: "shortcut" as const,
+                  command: shortcut,
+                })),
+                {
+                  key: "clear",
+                  label: "/clear",
+                  action: "clear" as const,
+                  command: "clear" as const,
+                },
+                {
+                  key: "exit",
+                  label: "/exit",
+                  action: "archive" as const,
+                  command: "archive" as const,
+                },
+              ].map((item) => (
+                <QuickActionPill
+                  key={item.key}
+                  label={item.label}
+                  disabled={
+                    actions.busy ||
+                    Boolean(actionDisabled(row, item.action, lang))
+                  }
+                  theme={theme}
+                  accessibilityLabel={t(lang, "sessions.commandA11y", {
+                    command: item.label,
+                    name: row.name,
+                  })}
+                  onPress={() => {
+                    setCommandsOpen(false);
+                    actions.runCommand(row, item.command);
+                  }}
+                />
+              ))}
+            </View>
           ) : null}
           {canQuickAct && replyHint ? (
             <View
@@ -834,12 +928,14 @@ export function SessionsSection({
   compact,
   lang = "en",
   overview,
+  hosts = [],
   actions,
   collapsed = [],
   onToggleSection,
   projectsByKey,
 }: SectionProps & {
   overview: OverviewT;
+  hosts?: readonly HostOption[];
   actions: ReturnType<typeof useSessionActions>;
   collapsed?: readonly SectionKeyT[];
   onToggleSection?: (key: SectionKeyT) => void;
@@ -872,6 +968,7 @@ export function SessionsSection({
         filters={filters}
         onChange={updateFilters}
         allRows={overview.rows}
+        hosts={hosts}
         matchedCount={matchedCount}
         disabled={actions.busy}
       />
@@ -904,13 +1001,14 @@ export function SessionsSection({
         <View style={{ gap: compact ? 6 : 8 }}>
           {flatRows.map((row) => (
             <SessionRow
-              key={`${row.source}:${row.ref}`}
+              key={`${row.host?.id ?? ""}:${row.source}:${row.ref}`}
               theme={theme}
               compact={compact}
               lang={lang}
               row={row}
               actions={actions}
               nowS={overview.generatedAt}
+              showHost={hosts.length > 1}
               projectRef={
                 row.projectKey ? projectsByKey?.get(row.projectKey) : undefined
               }
@@ -955,7 +1053,9 @@ export function SessionsSection({
               {collapsed.includes(section.key) &&
               section.rows.some(
                 (row) =>
-                  row.source === "paseo" && actions.selected.includes(row.ref),
+                  row.source === "paseo" &&
+                  !row.host?.remote &&
+                  actions.selected.includes(row.ref),
               ) ? (
                 <Text style={[s.muted, { fontSize: 11 }]}>
                   {t(lang, "sessions.withSelected")}
@@ -965,13 +1065,14 @@ export function SessionsSection({
             {(collapsed.includes(section.key) ? [] : section.rows).map(
               (row) => (
                 <SessionRow
-                  key={`${row.source}:${row.ref}`}
+                  key={`${row.host?.id ?? ""}:${row.source}:${row.ref}`}
                   theme={theme}
                   compact={compact}
                   lang={lang}
                   row={row}
                   actions={actions}
                   nowS={overview.generatedAt}
+                  showHost={hosts.length > 1}
                   projectRef={
                     row.projectKey ? projectsByKey?.get(row.projectKey) : undefined
                   }

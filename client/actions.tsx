@@ -1,12 +1,18 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
+import {
+  getPaseoClient,
+  usePaseo,
+  useRpc,
+  useSettings,
+} from "@getpaseo/plugin/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon, Modal, TextInput } from "@getpaseo/plugin/client/ui";
 import {
   act,
+  archivesSession,
   prepare,
   resumeCancel,
   resumeList,
@@ -198,7 +204,7 @@ export function useSessionActions(
     };
   }, []);
   function toggle(row: RowT) {
-    if (row.source !== "paseo" || inFlight.current) return;
+    if (row.source !== "paseo" || row.host?.remote || inFlight.current) return;
     if (!selected.includes(row.ref) && selected.length >= 30) {
       setError(t(lang, "bulk.maxSelected"));
       return;
@@ -228,8 +234,10 @@ export function useSessionActions(
     setError(null);
     let navigationTimer: ReturnType<typeof setTimeout> | undefined;
     try {
+      const serverId = row.host?.remote ? row.host.id : host.id;
+      const api = row.host?.remote ? getPaseoClient(serverId) : paseo;
       const snapshot = await Promise.race([
-        paseo.agents.ref(row.ref).refresh(),
+        api.agents.ref(row.ref).refresh(),
         new Promise<never>((_, reject) => {
           navigationTimer = setTimeout(
             () => reject(new Error("navigation timeout")),
@@ -244,7 +252,7 @@ export function useSessionActions(
         snapshot.agent.archivedAt
       )
         throw new Error();
-      navigation.openAgent({ agentId: row.ref, serverId: host.id });
+      navigation.openAgent({ agentId: row.ref, serverId });
     } catch {
       if (alive.current) setError(t(lang, "action.openFailed"));
     } finally {
@@ -268,7 +276,7 @@ export function useSessionActions(
       const response = await execute(request);
       // This cache key and RPC were captured on the originating host, even after unmount.
       cache.setQueryData(resultKey, response);
-      if (prepared.action !== "archive") {
+      if (!archivesSession(prepared.action)) {
         const acceptedRefs = response.results
           .filter((item) => item.status === "accepted")
           .map((item) => item.ref);
@@ -402,6 +410,10 @@ export function useSessionActions(
   function quickAction(action: "ok" | "continue", row: RowT) {
     choose(action, [row], false);
   }
+  function runCommand(row: RowT, command: "clear" | "archive" | CustomShortcutT) {
+    if (typeof command === "string") choose(command, [row], false);
+    else choose("shortcut", [row], false, command.id);
+  }
   function quickMessage(row: RowT, messageText: string) {
     if (inFlight.current) return;
     setMenuOpen(false);
@@ -520,7 +532,10 @@ export function useSessionActions(
     muted = { color: c.foregroundMuted, fontSize: 13 };
   function bulkControls(rows: RowT[], compact = false) {
     const picked = rows.filter(
-      (row) => row.source === "paseo" && selected.includes(row.ref),
+      (row) =>
+        row.source === "paseo" &&
+        !row.host?.remote &&
+        selected.includes(row.ref),
     );
     const incomplete = picked.length !== selected.length;
     const quotaBlocks = picked.flatMap((row) => {
@@ -652,26 +667,26 @@ export function useSessionActions(
                     </View>
                   );
                 })}
-                {(() => {
+                {(["clear", "archive"] as const).map((action) => {
                   const reasons = picked.flatMap((row) => {
-                    const reason = actionDisabled(row, "archive", lang);
+                    const reason = actionDisabled(row, action, lang);
                     return reason ? [`${row.name}: ${reason}`] : [];
                   });
                   return (
-                    <View style={{ gap: 4 }}>
+                    <View key={action} style={{ gap: 4 }}>
                       <ActionButton
-                        label={actionLabel("archive", lang)}
+                        label={actionLabel(action, lang)}
                         theme={theme}
                         destructive
                         disabled={busy || incomplete || reasons.length > 0}
-                        onPress={() => choose("archive", picked)}
+                        onPress={() => choose(action, picked)}
                       />
                       {reasons.length ? (
                         <Text style={muted}>{reasons.join("\n")}</Text>
                       ) : null}
                     </View>
                   );
-                })()}
+                })}
                 <ActionButton
                   label={t(lang, "bulk.waitForQuota")}
                   theme={theme}
@@ -889,7 +904,10 @@ export function useSessionActions(
                     {t(lang, "action.warnInterruption")}
                   </Text>
                 ) : null}
-                {review.action === "archive" ? (
+                {review.action === "clear" ? (
+                  <Text style={line}>{t(lang, "action.warnClear")}</Text>
+                ) : null}
+                {archivesSession(review.action) ? (
                   <Text style={{ color: c.statusWarning }}>
                     {t(lang, "action.warnArchive")}
                   </Text>
@@ -929,14 +947,16 @@ export function useSessionActions(
                   />
                   <ActionButton
                     label={
-                      review.action === "archive"
+                      review.action === "clear"
+                        ? t(lang, "action.confirmClear")
+                        : review.action === "archive"
                         ? review.targets.some((t) => t.active)
                           ? t(lang, "action.archiveAndStop")
                           : t(lang, "action.confirmArchive")
                         : t(lang, "action.confirmSend")
                     }
                     theme={theme}
-                    destructive={review.action === "archive"}
+                    destructive={archivesSession(review.action)}
                     disabled={busy || (reviewRisks(review).length > 0 && !ack)}
                     onPress={() => void confirm()}
                   />
@@ -990,6 +1010,8 @@ export function useSessionActions(
     open,
     quickAction,
     quickMessage,
+    runCommand,
+    customShortcuts,
     openReply,
     clearSelection,
     bulkControls,
