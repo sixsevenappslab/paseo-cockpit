@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   ActInput,
   PrepareInput,
+  archivesSession,
   type ActInputT,
   type ActionResultT,
   type ActionT,
@@ -30,6 +31,19 @@ const Agent = z.object({
   activeTurn: z.object({ turnId: z.string().nullish() }).nullish(),
   pendingPermissions: z.array(z.unknown()),
   labels: z.record(z.string(), z.string()).nullish(),
+  provider: z.string().nullish(),
+  workspaceId: z.string().nullish(),
+  model: z.string().nullish(),
+  currentModeId: z.string().nullish(),
+  thinkingOptionId: z.string().nullish(),
+  options: z.record(z.string(), z.unknown()).nullish(),
+  runtimeInfo: z
+    .object({
+      model: z.string().nullish(),
+      modeId: z.string().nullish(),
+      thinkingOptionId: z.string().nullish(),
+    })
+    .nullish(),
 });
 type Snapshot = z.infer<typeof Agent>;
 const active = (agent: Snapshot) =>
@@ -59,13 +73,17 @@ const fingerprint = (agent: Snapshot, children: Snapshot[]) =>
       }),
     )
     .digest("hex");
+// Harnesses only run a slash command when it is the whole prompt, so it is sent verbatim.
+// Paths such as `/home/x` do not match.
+const SLASH_COMMAND = /^\s*\/[\w:-]+(?:\s|$)/;
+const CREATE_TIMEOUT_MS = 30000;
 export class ActionFailure extends Error {}
 const fail = (message: string): never => {
   throw new ActionFailure(message);
 };
 
 export function createActions(
-  paseo: Pick<PaseoApi, "agents">,
+  paseo: Pick<PaseoApi, "agents" | "workspaces">,
   options: {
     now?: () => number;
     timeoutMs?: number;
@@ -87,8 +105,12 @@ export function createActions(
     { identity: string; started: number; pending: Promise<ActionResultT> }
   >();
   const locks = new Set<string>();
-  async function bounded<T>(promise: Promise<T>, deadline: number): Promise<T> {
-    const remaining = Math.min(timeoutMs, deadline - now());
+  async function bounded<T>(
+    promise: Promise<T>,
+    deadline: number,
+    limitMs = timeoutMs,
+  ): Promise<T> {
+    const remaining = Math.min(limitMs, deadline - now());
     if (remaining <= 0) throw new Error("deadline");
     let timer: ReturnType<typeof setTimeout>;
     try {
@@ -151,6 +173,33 @@ export function createActions(
     } while (cursor);
     return agents;
   }
+  /** Same setup Paseo's own /clear keeps: workspace, model, mode, thinking and options. */
+  function freshSession(agent: Snapshot, lang: Language) {
+    const rawProvider = agent.provider?.trim() ?? "";
+    const slash = rawProvider.indexOf("/");
+    const hasCompoundProvider = slash > 0 && slash < rawProvider.length - 1;
+    const model = (agent.model ?? agent.runtimeInfo?.model)?.trim() || null;
+    const providerModel = hasCompoundProvider
+      ? rawProvider
+      : rawProvider && model
+        ? `${rawProvider}/${model}`
+        : null;
+    if (!providerModel || !agent.workspaceId)
+      return fail(t(lang, "act.errClearSetup"));
+    const modeId = agent.currentModeId ?? agent.runtimeInfo?.modeId;
+    const thinkingOptionId =
+      agent.thinkingOptionId ?? agent.runtimeInfo?.thinkingOptionId;
+    const hasOptions =
+      Boolean(agent.options) && Object.keys(agent.options!).length > 0;
+    return paseo.workspaces.ref(agent.workspaceId).agents.create({
+      config: {
+        provider: providerModel,
+        ...(modeId ? { modeId } : {}),
+        ...(thinkingOptionId ? { thinkingOptionId } : {}),
+        ...(hasOptions ? { options: agent.options as never } : {}),
+      },
+    });
+  }
   function descendants(ref: string, all: Snapshot[]) {
     const ids = new Set([ref]);
     let changed = true;
@@ -174,19 +223,19 @@ export function createActions(
     deadline: number,
     lang: Language,
   ): Promise<PreparationT["targets"]> {
-    const all = action === "archive" ? await directory(deadline, lang) : [];
+    const all = archivesSession(action) ? await directory(deadline, lang) : [];
     const result: PreparationT["targets"] = [];
     for (const target of targets) {
       const agent = await snapshot(target.ref, deadline, lang);
-      const children = action === "archive" ? descendants(agent.id, all) : [];
-      if (action !== "archive" && agent.pendingPermissions.length)
+      const children = archivesSession(action) ? descendants(agent.id, all) : [];
+      if (!archivesSession(action) && agent.pendingPermissions.length)
         return fail(t(lang, "act.errPermission"));
       if ((action === "continue" || action === "ok") && active(agent))
         return fail(t(lang, "act.errAlreadyRunning"));
       const risks: RiskT[] = [];
       if (active(agent) || children.some(active)) risks.push("interruption");
       // Archive can also affect internal children that the public directory does not enumerate.
-      if (action === "archive") risks.push("subagents");
+      if (archivesSession(action)) risks.push("subagents");
       result.push({
         source: "paseo",
         ref: agent.id,
@@ -277,7 +326,7 @@ export function createActions(
       if (target.active && !input.acknowledgeInterruption)
         return fail(t(lang, "act.errConfirmInterruption"));
     }
-    if (input.action === "archive" && !input.confirmArchive)
+    if (archivesSession(input.action) && !input.confirmArchive)
       return fail(t(lang, "act.errConfirmArchive"));
   }
   async function execute(input: ActInputT): Promise<ActionResultT> {
@@ -320,7 +369,7 @@ export function createActions(
       entry.used = true;
       // Archive ancestors first; never issue a second archive for a selected descendant.
       const ordered =
-        input.action === "archive"
+        archivesSession(input.action)
           ? [...fresh].sort((a, b) => b.children.length - a.children.length)
           : fresh;
       const covered = new Set<string>();
@@ -369,7 +418,16 @@ export function createActions(
         }
         // Any rejection after dispatch may have had an effect. Do not assume safe retry.
         try {
-          if (input.action === "archive") {
+          if (archivesSession(input.action)) {
+            if (input.action === "clear") {
+              // Open the replacement first: if it fails, the old session stays untouched.
+              const agent = await snapshot(target.ref, deadline, lang);
+              await bounded(
+                track(freshSession(agent, lang)),
+                deadline,
+                CREATE_TIMEOUT_MS,
+              );
+            }
             await bounded(
               track(paseo.agents.ref(target.ref).archive()),
               deadline,
@@ -377,7 +435,10 @@ export function createActions(
             result.results.push({
               ...record,
               status: "archived",
-              reason: t(lang, "act.archived"),
+              reason: t(
+                lang,
+                input.action === "clear" ? "act.cleared" : "act.archived",
+              ),
             });
             for (const child of target.children) {
               covered.add(child.ref);
@@ -426,7 +487,9 @@ export function createActions(
               action: input.action,
               ...(shortcut ? { shortcutId: shortcut.id } : {}),
             };
-            const prompt = `${text}\n\n${t(lang, "act.contextHeader")}\n${JSON.stringify(metadata)}`;
+            const prompt = SLASH_COMMAND.test(text)
+              ? text.trim()
+              : `${text}\n\n${t(lang, "act.contextHeader")}\n${JSON.stringify(metadata)}`;
             await bounded(
               track(
                 paseo.agents
@@ -441,12 +504,13 @@ export function createActions(
               reason: t(lang, "act.accepted"),
             });
           }
-        } catch {
+        } catch (error) {
           stopped = true;
+          const refused = error instanceof ActionFailure;
           result.results.push({
             ...record,
-            status: "unknown",
-            reason: t(lang, "act.unknown"),
+            status: refused ? "rejected" : "unknown",
+            reason: refused ? error.message : t(lang, "act.unknown"),
           });
         }
       }
@@ -486,7 +550,7 @@ export function createActionServices(
   options: { getSettings?: () => CockpitSettingsT } = {},
 ) {
   const services = new WeakMap<object, ReturnType<typeof createActions>>();
-  return (paseo: Pick<PaseoApi, "agents">) => {
+  return (paseo: Pick<PaseoApi, "agents" | "workspaces">) => {
     let service = services.get(paseo);
     if (!service) {
       service = createActions(paseo, { getSettings: options.getSettings });

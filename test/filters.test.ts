@@ -253,6 +253,7 @@ test("availableHarnesses, availableProjects, chips, remove, and clear behave cle
 
   const filters: SessionFilters = {
     query: "auth",
+    hosts: ["srv_a"],
     harnesses: ["claude"],
     states: ["reply"],
     projects: ["acme-web"],
@@ -261,7 +262,7 @@ test("availableHarnesses, availableProjects, chips, remove, and clear behave cle
     sort: "context",
   };
   assert.equal(hasActiveFilters(filters), true);
-  assert.equal(countActiveFilters(filters), 6);
+  assert.equal(countActiveFilters(filters), 7);
   assert.equal(hasActiveFilters({ ...DEFAULT_FILTERS, sort: "context" }), false);
   assert.equal(
     filtersCriteriaEqual(DEFAULT_FILTERS, { ...DEFAULT_FILTERS, sort: "recent" }),
@@ -273,7 +274,11 @@ test("availableHarnesses, availableProjects, chips, remove, and clear behave cle
   );
 
   const chips = activeFilterChips(filters, "en");
-  assert.equal(chips.length, 6);
+  assert.equal(chips.length, 7);
+  assert.equal(
+    chips.some((c) => c.kind === "host" && c.value === "srv_a"),
+    true,
+  );
   const withoutProject = removeFilterChip(
     filters,
     chips.find((c) => c.kind === "project")!,

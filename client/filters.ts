@@ -30,8 +30,14 @@ export const STATE_FILTERS = [
 ] as const;
 export type StateFilter = (typeof STATE_FILTERS)[number];
 
+export interface HostOption {
+  id: string;
+  label: string;
+}
+
 export interface SessionFilters {
   query: string;
+  hosts: string[];
   harnesses: string[];
   states: StateFilter[];
   projects: string[];
@@ -42,6 +48,7 @@ export interface SessionFilters {
 
 export const DEFAULT_FILTERS: SessionFilters = {
   query: "",
+  hosts: [],
   harnesses: [],
   states: [],
   projects: [],
@@ -52,6 +59,7 @@ export const DEFAULT_FILTERS: SessionFilters = {
 
 export type ActiveChipKind =
   | "query"
+  | "host"
   | "harness"
   | "state"
   | "project"
@@ -134,6 +142,7 @@ export function toggleFilterValue<T extends string>(
 export function countActiveFilters(filters: SessionFilters): number {
   return (
     (filters.query.trim() ? 1 : 0) +
+    filters.hosts.length +
     filters.harnesses.length +
     filters.states.length +
     filters.projects.length +
@@ -164,6 +173,7 @@ export function filtersCriteriaEqual(
   return (
     a.query.trim() === b.query.trim() &&
     a.range === b.range &&
+    sameList(a.hosts, b.hosts) &&
     sameList(a.harnesses, b.harnesses) &&
     sameList(a.states, b.states) &&
     sameList(a.projects, b.projects) &&
@@ -223,6 +233,7 @@ function isRowWorking(row: RowT): boolean {
 function matchesQuery(row: RowT, needle: string): boolean {
   const fields = [
     row.name,
+    row.host?.label,
     row.project,
     row.workspace,
     row.branch,
@@ -256,6 +267,12 @@ export function rowMatchesFilters(
 ): boolean {
   const needle = filters.query.trim().toLowerCase();
   if (needle && !matchesQuery(row, needle)) return false;
+
+  if (
+    filters.hosts.length > 0 &&
+    !(row.host && filters.hosts.includes(row.host.id))
+  )
+    return false;
 
   if (filters.harnesses.length > 0) {
     const rowHarness = row.harness.trim().toLowerCase();
@@ -310,7 +327,11 @@ export function applySessionFilters(
     if (matched) {
       out.push(row);
       matchedCount += 1;
-    } else if (row.source === "paseo" && selected.includes(row.ref)) {
+    } else if (
+      row.source === "paseo" &&
+      !row.host?.remote &&
+      selected.includes(row.ref)
+    ) {
       // Polling may change a selected row's state; keep every selected target visible.
       out.push(row);
       selectedOutsideFilter += 1;
@@ -364,6 +385,7 @@ function formatHarnessLabel(raw: string): string {
 export function activeFilterChips(
   filters: SessionFilters,
   lang: Language = "en",
+  hosts: readonly HostOption[] = [],
 ): ActiveChip[] {
   const chips: ActiveChip[] = [];
   const q = filters.query.trim();
@@ -373,6 +395,14 @@ export function activeFilterChips(
       kind: "query",
       value: q,
       label: t(lang, "filters.chipQuery", { q }),
+    });
+  }
+  for (const id of filters.hosts) {
+    chips.push({
+      id: `host:${id}`,
+      kind: "host",
+      value: id,
+      label: hosts.find((host) => host.id === id)?.label ?? id,
     });
   }
   for (const h of filters.harnesses) {
@@ -427,6 +457,11 @@ export function removeFilterChip(
   switch (chip.kind) {
     case "query":
       return { ...filters, query: "" };
+    case "host":
+      return {
+        ...filters,
+        hosts: filters.hosts.filter((id) => id !== chip.value),
+      };
     case "harness":
       return {
         ...filters,

@@ -13,6 +13,7 @@ import type {
   SectionKeyT,
   SourceStatusT,
 } from "../shared/cockpit";
+import { archivesSession } from "../shared/cockpit";
 import {
   isPendingPermissionDetail,
   t,
@@ -78,6 +79,7 @@ export function selectSessionRefs(
         .filter(
           (row) =>
             row.source === "paseo" &&
+            !row.host?.remote &&
             (preset === "all"
               ? true
               : preset === "reply"
@@ -526,6 +528,7 @@ const ACTION_KEYS: Record<ActionT, MessageKey> = {
   ok: "action.ok",
   shortcut: "action.shortcut",
   archive: "action.archive",
+  clear: "action.clear",
 };
 
 export function actionLabel(action: ActionT, lang: Language = "en"): string {
@@ -538,6 +541,7 @@ export const ACTION_LABELS: Record<ActionT, string> = {
   ok: t("en", "action.ok"),
   shortcut: t("en", "action.shortcut"),
   archive: t("en", "action.archive"),
+  clear: t("en", "action.clear"),
 };
 
 export function actionDisabled(
@@ -546,10 +550,11 @@ export function actionDisabled(
   lang: Language = "en",
 ): string | null {
   if (row.source !== "paseo") return t(lang, "action.disabledTmux");
+  if (row.host?.remote) return t(lang, "action.disabledRemote");
   if ((action === "continue" || action === "ok") && row.state === "working")
     return t(lang, "action.disabledWorking");
   if (
-    action !== "archive" &&
+    !archivesSession(action) &&
     row.state === "waiting" &&
     isPendingPermissionDetail(row.detail)
   )
@@ -574,7 +579,7 @@ export function reviewRisks(review: PreparationT): RiskT[] {
 
 export function needsConfirmation(review: PreparationT): boolean {
   return (
-    review.action === "archive" ||
+    archivesSession(review.action) ||
     review.targets.length > 1 ||
     reviewRisks(review).length > 0
   );
@@ -601,7 +606,7 @@ export function actionRequest(
     })),
     ...(review.action === "message" ? { text } : {}),
     acknowledgeInterruption: confirmed && risks.includes("interruption"),
-    confirmArchive: confirmed && review.action === "archive",
+    confirmArchive: confirmed && archivesSession(review.action),
     confirmedRisks: confirmed ? risks : [],
     ...(locale ? { locale } : {}),
   };
@@ -671,6 +676,7 @@ export function resumeDisabled(
   lang: Language = "en",
 ): string | null {
   if (row.source !== "paseo") return t(lang, "action.disabledTmux");
+  if (row.host?.remote) return t(lang, "action.disabledRemote");
   if (row.state === "working") return t(lang, "action.disabledWorking");
   if (row.state === "waiting" && isPendingPermissionDetail(row.detail))
     return t(lang, "action.disabledPermission");

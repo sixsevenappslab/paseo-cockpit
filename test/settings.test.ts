@@ -126,7 +126,7 @@ test("unknown shortcutId is rejected with a localized ActionFailure", async () =
       }),
       list: async () => ({ entries: [], pageInfo: { hasMore: false } }),
     },
-  } as unknown as Pick<PaseoApi, "agents">;
+  } as unknown as Pick<PaseoApi, "agents" | "workspaces">;
 
   const actions = createActions(api, {
     getSettings: () => DEFAULT_COCKPIT_SETTINGS,

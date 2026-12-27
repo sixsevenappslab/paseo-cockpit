@@ -22,6 +22,7 @@ import {
   stateFilterLabel,
   toggleFilterValue,
   type AgentRole,
+  type HostOption,
   type SessionFilters,
   type SortMode,
   type StateFilter,
@@ -29,7 +30,7 @@ import {
 } from "./filters";
 import { resolveHarnessBrand } from "./harness-logos";
 
-type FacetKey = "harness" | "state" | "project" | "role";
+type FacetKey = "host" | "harness" | "state" | "project" | "role";
 
 function HarnessMark({ harness }: { harness: string }) {
   const brand = resolveHarnessBrand(harness);
@@ -280,6 +281,7 @@ export function SessionFilterBar({
   filters,
   onChange,
   allRows,
+  hosts,
   matchedCount,
   disabled = false,
 }: {
@@ -289,6 +291,8 @@ export function SessionFilterBar({
   filters: SessionFilters;
   onChange: (next: SessionFilters) => void;
   allRows: readonly RowT[];
+  /** The host facet only shows when there is more than one to choose from. */
+  hosts: readonly HostOption[];
   matchedCount: number;
   disabled?: boolean;
 }) {
@@ -305,12 +309,16 @@ export function SessionFilterBar({
     () => availableProjects(allRows, filters.projects),
     [allRows, filters.projects],
   );
-  const chips = useMemo(() => activeFilterChips(filters, lang), [filters, lang]);
+  const chips = useMemo(() => activeFilterChips(filters, lang, hosts), [filters, lang, hosts]);
   const activeCount = countActiveFilters(filters);
   const showCounter = activeCount > 0;
+  const showHostFacet = hosts.length > 1 || filters.hosts.length > 0;
+  const activeFacet = openFacet === "host" && !showHostFacet ? null : openFacet;
 
   const setRange = (range: TimeRange) => onChange({ ...filters, range });
   const setSort = (sort: SortMode) => onChange({ ...filters, sort });
+  const toggleHost = (id: string) =>
+    onChange({ ...filters, hosts: toggleFilterValue(filters.hosts, id) });
   const toggleHarness = (h: string) =>
     onChange({ ...filters, harnesses: toggleFilterValue(filters.harnesses, h) });
   const toggleState = (s: StateFilter) =>
@@ -321,6 +329,24 @@ export function SessionFilterBar({
     onChange({ ...filters, roles: toggleFilterValue(filters.roles, r) });
 
   const renderFacetOptions = (facet: FacetKey) => {
+    if (facet === "host") {
+      const hostOptions = [
+        ...hosts,
+        ...filters.hosts
+          .filter((id) => !hosts.some((host) => host.id === id))
+          .map((id) => ({ id, label: id })),
+      ];
+      return hostOptions.map((host) => (
+        <SelectPill
+          key={host.id}
+          theme={theme}
+          label={host.label}
+          selected={filters.hosts.includes(host.id)}
+          disabled={disabled}
+          onPress={() => toggleHost(host.id)}
+        />
+      ));
+    }
     if (facet === "harness") {
       return harnesses.map((h) => (
         <SelectPill
@@ -573,6 +599,9 @@ export function SessionFilterBar({
           >
             {(
               [
+                ...(showHostFacet
+                  ? [["host", t(lang, "filters.facetHost")] as const]
+                  : []),
                 ["harness", t(lang, "filters.facetHarness")],
                 ["state", t(lang, "filters.facetState")],
                 ["role", t(lang, "filters.facetType")],
@@ -718,6 +747,18 @@ export function SessionFilterBar({
           compact={false}
           onChangeText={(query) => onChange({ ...filters, query })}
         />
+        {showHostFacet ? (
+          <FacetTrigger
+            theme={theme}
+            label={t(lang, "filters.facetHost")}
+            count={filters.hosts.length}
+            open={activeFacet === "host"}
+            disabled={disabled}
+            onPress={() =>
+              setOpenFacet((prev) => (prev === "host" ? null : "host"))
+            }
+          />
+        ) : null}
         <FacetTrigger
           theme={theme}
           label={t(lang, "filters.facetHarness")}
@@ -760,7 +801,7 @@ export function SessionFilterBar({
         />
       </View>
 
-      {openFacet ? (
+      {activeFacet ? (
         <View
           style={{
             backgroundColor: c.surface1,
@@ -774,7 +815,7 @@ export function SessionFilterBar({
             gap: 6,
           }}
         >
-          {renderFacetOptions(openFacet)}
+          {renderFacetOptions(activeFacet)}
         </View>
       ) : null}
 

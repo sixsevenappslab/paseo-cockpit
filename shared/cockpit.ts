@@ -82,6 +82,10 @@ export const Row = z.object({
   /** null on tmux rows: the count only exists for Paseo agents */
   subagents: z.number().nullable(),
   parentRef: z.string().nullable(),
+  /** set by the client when it merges sessions from several hosts; remote rows are open-only */
+  host: z
+    .object({ id: z.string(), label: z.string(), remote: z.boolean() })
+    .optional(),
   /** tmux only: days without activity */
   idleDays: z.number().nullable(),
 });
@@ -255,8 +259,12 @@ export const ACTIONS = [
   "ok",
   "shortcut",
   "archive",
+  "clear",
 ] as const;
 export type ActionT = (typeof ACTIONS)[number];
+/** Clear archives the session after opening a fresh one, so it carries the same risks. */
+export const archivesSession = (action: ActionT) =>
+  action === "archive" || action === "clear";
 export const ShortcutId = z
   .string()
   .trim()

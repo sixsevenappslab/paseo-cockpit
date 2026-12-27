@@ -9,8 +9,9 @@ import { actionRequest } from "../client/model";
 const testSettings = {
   ...DEFAULT_COCKPIT_SETTINGS,
   customShortcuts: [
-    { id: "handoff", label: "Handoff", prompt: "/handoff" },
-    { id: "resume_note", label: "Resume note", prompt: "/resume-note" },
+    { id: "handoff", label: "Handoff", prompt: "save a handoff" },
+    { id: "resume_note", label: "Resume note", prompt: "write a resume note" },
+    { id: "wrapup", label: "/wrapup", prompt: "/wrapup" },
   ],
 };
 
@@ -41,6 +42,7 @@ function fixture(options: Parameters<typeof createActions>[1] = {}) {
     read?: (ref: string) => void;
     send?: (ref: string) => Promise<void>;
     list?: () => unknown;
+    create?: () => Promise<void>;
   } = {};
   const api = {
     agents: {
@@ -77,7 +79,17 @@ function fixture(options: Parameters<typeof createActions>[1] = {}) {
           pageInfo: { hasMore: false, nextCursor: null, prevCursor: null },
         },
     },
-  } as unknown as Pick<PaseoApi, "agents">;
+    workspaces: {
+      ref: (workspaceId: string) => ({
+        agents: {
+          create: async (options: unknown) => {
+            calls.push({ ref: workspaceId, options, action: "create" });
+            await hooks.create?.();
+          },
+        },
+      }),
+    },
+  } as unknown as Pick<PaseoApi, "agents" | "workspaces">;
   return {
     api,
     service: createActions(api, { getSettings: () => testSettings, ...options }),
@@ -238,7 +250,7 @@ test("built-in actions and custom shortcuts are resolved strictly by the server"
     ],
     [
       { action: "shortcut" as const, shortcutId: "handoff", locale: "en" as const },
-      "/handoff",
+      "save a handoff",
       {
         source: "cockpit",
         session: { id: "a", name: "a" },
@@ -249,7 +261,7 @@ test("built-in actions and custom shortcuts are resolved strictly by the server"
     ],
     [
       { action: "shortcut" as const, shortcutId: "resume_note", locale: "es" as const },
-      "/resume-note",
+      "write a resume note",
       {
         source: "cockpit",
         session: { id: "a", name: "a" },
@@ -317,7 +329,7 @@ test("batch prompts use each session's last observed name and state as JSON data
   ].entries()) {
     const prompt = f.calls[i].text!;
     assert.equal(prompt.split("\n").length, 4);
-    assert.equal(prompt.split("\n")[0], "/handoff");
+    assert.equal(prompt.split("\n")[0], "save a handoff");
     assert.deepEqual(JSON.parse(prompt.split("\n").at(-1)!), {
       source: "cockpit",
       session: { id: i === 0 ? "a" : "b", name },
@@ -626,4 +638,147 @@ test("action services and review IDs stay isolated between SDK contexts", async 
   await forApi(one.api).act(actionRequest(r, "", false));
   assert.equal(one.calls.length, 1);
   assert.equal(two.calls.length, 0);
+});
+
+test("slash commands are sent verbatim, while paths and prose keep the context block", async () => {
+  const f = fixture();
+  f.add("a");
+  const shortcut = await f.service.prepare({
+    action: "shortcut",
+    shortcutId: "wrapup",
+    targets: [target("a")],
+  });
+  await f.service.act(actionRequest(shortcut, "", false));
+  assert.equal(f.calls.at(-1)!.text, "/wrapup");
+  for (const [text, verbatim] of [
+    ["/compact keep the plan", true],
+    ["/home/me/file.md is wrong", false],
+    ["see /wrapup", false],
+  ] as const) {
+    const r = await f.service.prepare({
+      action: "message",
+      targets: [target("a")],
+    });
+    await f.service.act(actionRequest(r, text, false));
+    assert.equal(f.calls.at(-1)!.text === text, verbatim, text);
+  }
+});
+
+const setup = {
+  provider: "codex",
+  model: "gpt",
+  workspaceId: "wks",
+  currentModeId: "auto",
+  thinkingOptionId: "high",
+  options: { fast_mode: true },
+};
+
+test("clear opens a session with the same setup before archiving the old one", async () => {
+  const f = fixture();
+  f.add("a", setup);
+  const r = await f.service.prepare({ action: "clear", targets: [target("a")] });
+  await assert.rejects(f.service.act(actionRequest(r, "", false)));
+  assert.equal(f.calls.length, 0);
+  const result = await f.service.act({
+    ...actionRequest(r, "", true),
+    operationId: "confirmed",
+  });
+  assert.equal(result.results[0].status, "archived");
+  assert.deepEqual(
+    f.calls.map((call) => [call.action, call.ref]),
+    [
+      ["create", "wks"],
+      ["archive", "a"],
+    ],
+  );
+  assert.deepEqual(f.calls[0].options, {
+    config: {
+      provider: "codex/gpt",
+      modeId: "auto",
+      thinkingOptionId: "high",
+      options: { fast_mode: true },
+    },
+  });
+});
+
+test("clear never archives when the fresh session is not confirmed", async () => {
+  const failing = fixture();
+  failing.add("a", setup);
+  failing.hooks.create = async () => {
+    throw new Error("boom");
+  };
+  const r = await failing.service.prepare({
+    action: "clear",
+    targets: [target("a")],
+  });
+  const result = await failing.service.act(actionRequest(r, "", true));
+  assert.equal(result.results[0].status, "unknown");
+  assert.equal(failing.agents.get("a")!.archivedAt, null);
+
+  const unknownSetup = fixture();
+  unknownSetup.add("a");
+  const r2 = await unknownSetup.service.prepare({
+    action: "clear",
+    targets: [target("a")],
+  });
+  const refused = await unknownSetup.service.act(actionRequest(r2, "", true));
+  assert.equal(refused.results[0].status, "rejected");
+  assert.equal(unknownSetup.calls.length, 0);
+});
+
+test("clear handles compound provider strings, nested model ids, and runtimeInfo fallbacks", async () => {
+  const compound = fixture();
+  compound.add("a", {
+    provider: "antigravity/gemini-4-neon",
+    model: null,
+    workspaceId: "wks",
+    options: {},
+  });
+  const r1 = await compound.service.prepare({
+    action: "clear",
+    targets: [target("a")],
+  });
+  await compound.service.act(actionRequest(r1, "", true));
+  assert.deepEqual(compound.calls[0].options, {
+    config: { provider: "antigravity/gemini-4-neon" },
+  });
+
+  const nested = fixture();
+  nested.add("a", {
+    provider: "opencode",
+    model: "abliteration-ai/abliterated-model",
+    workspaceId: "wks",
+  });
+  const r2 = await nested.service.prepare({
+    action: "clear",
+    targets: [target("a")],
+  });
+  await nested.service.act(actionRequest(r2, "", true));
+  assert.deepEqual(nested.calls[0].options, {
+    config: { provider: "opencode/abliteration-ai/abliterated-model" },
+  });
+
+  const runtimeFallback = fixture();
+  runtimeFallback.add("a", {
+    provider: "claude",
+    model: null,
+    workspaceId: "wks",
+    runtimeInfo: {
+      model: "claude-opus-5-6",
+      modeId: "plan",
+      thinkingOptionId: "max",
+    },
+  });
+  const r3 = await runtimeFallback.service.prepare({
+    action: "clear",
+    targets: [target("a")],
+  });
+  await runtimeFallback.service.act(actionRequest(r3, "", true));
+  assert.deepEqual(runtimeFallback.calls[0].options, {
+    config: {
+      provider: "claude/claude-opus-5-6",
+      modeId: "plan",
+      thinkingOptionId: "max",
+    },
+  });
 });
