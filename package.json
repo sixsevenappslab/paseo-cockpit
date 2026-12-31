@@ -1,7 +1,7 @@
 {
   "name": "cockpit",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Monitor all Paseo coding sessions, official account quotas, harness configs, and batch actions from one screen or full-height sidebar view.",
   "license": "MIT",
   "repository": {
