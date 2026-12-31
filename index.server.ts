@@ -28,9 +28,14 @@ import { createResumeScheduler } from "./server/resume";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 
-function callerScope(context: PluginHandlerContext): string | undefined {
+function callerScope(
+  context: PluginHandlerContext,
+  serverPaseo: PaseoApi | null,
+): string | undefined {
   const id = (context as { account?: { id?: unknown } }).account?.id;
-  return typeof id === "string" && id.length > 0 ? id : undefined;
+  if (typeof id === "string" && id.length > 0) return id;
+  if (serverPaseo && context.paseo !== serverPaseo) return "default";
+  return undefined;
 }
 
 export default function contribute(server: PluginServerContext) {
@@ -104,12 +109,17 @@ export default function contribute(server: PluginServerContext) {
   server.handle(prepare, async (input, context) => {
     await readySettings;
     rememberLocale(input.locale);
-    return actionsFor(context.paseo, callerScope(context)).prepare(input);
+    return actionsFor(
+      context.paseo,
+      callerScope(context, serverPaseo),
+    ).prepare(input);
   });
   server.handle(act, async (input, context) => {
     await readySettings;
     rememberLocale(input.locale);
-    return actionsFor(context.paseo, callerScope(context)).act(input);
+    return actionsFor(context.paseo, callerScope(context, serverPaseo)).act(
+      input,
+    );
   });
   server.handle(prefsGet, async () => prefs.get());
   server.handle(prefsSet, async (input) =>

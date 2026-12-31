@@ -606,7 +606,11 @@ export function createActionServices(
   return (paseo: ActionsPaseoApi, scopeKey?: string) => {
     if (scopeKey) {
       let service = byScope.get(scopeKey);
-      if (!service) {
+      if (service) {
+        // Refresh recency (LRU) so active accounts are not evicted first.
+        byScope.delete(scopeKey);
+        byScope.set(scopeKey, service);
+      } else {
         if (byScope.size >= 100) byScope.delete(byScope.keys().next().value!);
         service = createActions(undefined, {
           getSettings: options.getSettings,
