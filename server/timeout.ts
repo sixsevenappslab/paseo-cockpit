@@ -11,6 +11,9 @@ export function withTimeout<T>(call: Promise<T>, ms: number): Promise<T> {
   const limit = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new PaseoTimeout()), ms);
   });
+  // Suppress unhandled rejection if `call` rejects after the timeout wins the race
+  // (e.g. a caller-scoped Paseo client disposed when an RPC handler returns).
+  call.catch(() => {});
   return Promise.race([call, limit]).finally(() => clearTimeout(timer));
 }
 

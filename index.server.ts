@@ -1,4 +1,7 @@
-import type { PluginServerContext } from "@getpaseo/plugin/server";
+import type {
+  PluginHandlerContext,
+  PluginServerContext,
+} from "@getpaseo/plugin/server";
 import {
   act,
   prepare,
@@ -23,8 +26,18 @@ import { stateDir } from "./server/paths";
 import { createPrefsStore } from "./server/prefs";
 import { createResumeScheduler } from "./server/resume";
 
+type PaseoApi = PluginHandlerContext["paseo"];
+
+function callerScope(context: PluginHandlerContext): string | undefined {
+  const id = (context as { account?: { id?: unknown } }).account?.id;
+  return typeof id === "string" && id.length > 0 ? id : undefined;
+}
+
 export default function contribute(server: PluginServerContext) {
   const log = (line: string) => console.error(line);
+  // Paseo 0.23+ provides a long-lived `server.paseo` client while RPC handlers receive
+  // a caller-scoped `context.paseo` that is disposed as soon as the handler returns.
+  const serverPaseo = (server as { paseo?: PaseoApi }).paseo ?? null;
   const prefs = createPrefsStore({ dir: stateDir() });
   const hostSettings = server.registerSettings(cockpitSettings);
   let currentSettings: CockpitSettingsT = DEFAULT_COCKPIT_SETTINGS;
@@ -42,11 +55,11 @@ export default function contribute(server: PluginServerContext) {
     if (locale) lastLocale = locale;
   };
 
-  // The overview keeps the refresher's single-flight state, so it is built once, on the first call.
+  // The overview keeps caches and refresher single-flight state across calls.
   let build: ReturnType<typeof createOverview> | null = null;
 
   const actionsFor = createActionServices({ getSettings });
-  // Paseo hands its API only through handlers and hooks; the scheduler waits for the first one.
+  // On Paseo 0.23+, attach the long-lived `server.paseo` immediately; on 0.22.x, wait for the first handler or hook.
   const resume = createResumeScheduler({
     dir: stateDir(),
     actionsFor,
@@ -55,13 +68,14 @@ export default function contribute(server: PluginServerContext) {
     getLanguage,
     log,
   });
+  if (serverPaseo) resume.attach(serverPaseo);
   const stopResume = resume.start();
   const hooks = [
     server.addHook("agent.turn.before", async (_payload, { paseo }) => {
-      resume.attach(paseo);
+      if (!serverPaseo) resume.attach(paseo);
     }),
     server.addHook("agent.create.after", async (_payload, { paseo }) => {
-      resume.attach(paseo);
+      if (!serverPaseo) resume.attach(paseo);
     }),
   ];
 
@@ -78,19 +92,24 @@ export default function contribute(server: PluginServerContext) {
   server.handle(overview, async (input, { paseo }) => {
     await readySettings;
     rememberLocale(input.locale);
-    resume.attach(paseo);
-    build ??= createOverview({ paseo, log, getSettings, getLanguage });
-    return build({ locale: input.locale });
+    if (!serverPaseo) resume.attach(paseo);
+    build ??= createOverview({
+      paseo: serverPaseo ?? undefined,
+      log,
+      getSettings,
+      getLanguage,
+    });
+    return build({ locale: input.locale, paseo });
   });
-  server.handle(prepare, async (input, { paseo }) => {
+  server.handle(prepare, async (input, context) => {
     await readySettings;
     rememberLocale(input.locale);
-    return actionsFor(paseo).prepare(input);
+    return actionsFor(context.paseo, callerScope(context)).prepare(input);
   });
-  server.handle(act, async (input, { paseo }) => {
+  server.handle(act, async (input, context) => {
     await readySettings;
     rememberLocale(input.locale);
-    return actionsFor(paseo).act(input);
+    return actionsFor(context.paseo, callerScope(context)).act(input);
   });
   server.handle(prefsGet, async () => prefs.get());
   server.handle(prefsSet, async (input) =>
@@ -104,7 +123,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(resumeList, async (input, { paseo }) => {
     await readySettings;
     rememberLocale(input.locale);
-    resume.attach(paseo);
+    if (!serverPaseo) resume.attach(paseo);
     return resume.list(input.locale);
   });
   server.handle(resumeCancel, async (input) => {

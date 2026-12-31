@@ -104,13 +104,17 @@ const EntryIn = z.object({
 });
 type AgentT = z.infer<typeof AgentIn>;
 
-export function createQuotaNoticeReader(paseo: PaseoReader) {
+export function createQuotaNoticeReader(defaultPaseo?: PaseoReader) {
   const cache = new Map<
     string,
     { revision: string; until: number; notice: string | null }
   >();
-  return async (agent: AgentT): Promise<string | null> => {
-    if (!paseo.agents.ref) return null;
+  return async (
+    agent: AgentT,
+    callPaseo?: PaseoReader,
+  ): Promise<string | null> => {
+    const paseo = callPaseo ?? defaultPaseo;
+    if (!paseo?.agents.ref) return null;
     const revision = String(agent.updatedAt ?? "");
     const cached = cache.get(agent.id);
     if (cached?.revision === revision && cached.until > Date.now())
@@ -223,7 +227,9 @@ export async function listPaseoRows(
     nowMs: number;
     timeoutMs?: number;
     quotaNotice?: ReturnType<typeof createQuotaNoticeReader>;
-    summary?: SessionDigestReader | ((agent: AgentT) => Promise<string | null>);
+    summary?:
+      | SessionDigestReader
+      | ((agent: AgentT, paseo?: PaseoReader) => Promise<string | null>);
     repository?: (cwd: string) => Promise<string | null>;
     gitContext?: ReturnType<typeof createGitContext>;
     lang?: Language;
@@ -311,7 +317,7 @@ export async function listPaseoRows(
         (state === "idle" || state === "review") &&
         options.quotaNotice
       ) {
-        const notice = await options.quotaNotice(agent);
+        const notice = await options.quotaNotice(agent, paseo);
         if (notice) {
           state = "blocked";
           detail = clip(notice);
@@ -341,7 +347,7 @@ export async function listPaseoRows(
         : null;
       const updated = toEpoch(agent.updatedAt);
       const summary = options.summary
-        ? await options.summary(agent).catch(() => null)
+        ? await options.summary(agent, paseo).catch(() => null)
         : null;
       const rawText =
         options.summary && "raw" in options.summary

@@ -177,16 +177,19 @@ export function detectReplyHint(
   return null;
 }
 
-export type SessionDigestReader = ((agent: {
-  id: string;
-  status?: string | null;
-  updatedAt?: string | number | null;
-}) => Promise<string | null>) & {
+export type SessionDigestReader = ((
+  agent: {
+    id: string;
+    status?: string | null;
+    updatedAt?: string | number | null;
+  },
+  paseo?: PaseoReader,
+) => Promise<string | null>) & {
   raw(agentId: string): string | null;
 };
 
 export function createSessionDigest(
-  paseo: PaseoReader,
+  defaultPaseo?: PaseoReader,
   options: {
     nowMs?: () => number;
     timeoutMs?: number;
@@ -212,12 +215,18 @@ export function createSessionDigest(
   >();
   let active = 0;
   const waiters: (() => void)[] = [];
-  const reader = async (agent: {
-    id: string;
-    status?: string | null;
-    updatedAt?: string | number | null;
-  }): Promise<string | null> => {
-    if (!paseo.agents.ref) return null;
+  const reader = async (
+    agent: {
+      id: string;
+      status?: string | null;
+      updatedAt?: string | number | null;
+    },
+    callPaseo?: PaseoReader,
+  ): Promise<string | null> => {
+    // Prefer the long-lived plugin client when provided so background cache
+    // warming past replyBudgetMs outlives caller-scoped RPC clients.
+    const paseo = defaultPaseo ?? callPaseo;
+    if (!paseo?.agents.ref) return null;
     // Only a known resting state counts; an unknown or missing status is treated as mid-turn.
     const settled = agent.status === "idle" || agent.status === "error";
     const show = (found: { text: string | null; raw: string | null }) =>

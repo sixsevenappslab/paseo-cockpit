@@ -484,7 +484,9 @@ export function createResumeScheduler(deps: {
     ref: string,
     locale?: string,
   ): Promise<ResumeScheduleResultT> {
-    paseo = api;
+    // Keep a long-lived plugin client attached (Paseo 0.23+ `server.paseo`) instead
+    // of replacing it with a caller-scoped RPC client that closes on return.
+    paseo ??= api;
     const lang = getLang(locale);
     const refuse = (reason: string): ResumeScheduleResultT => ({
       job: null,

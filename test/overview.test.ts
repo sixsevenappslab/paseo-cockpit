@@ -318,3 +318,91 @@ test("default overview spawns no AI brief commands and forwards projectKey on ro
   assert.equal(o.rows[0].projectKey, "prj_alpha");
   assert.ok(!calls.includes("opencode") && !calls.includes("claude"));
 });
+
+test("overview uses per-call scoped Paseo clients after earlier ones are disposed (Paseo 0.23+)", async () => {
+  const dir = tempDir(cleanups);
+  let serverTimelineCalls = 0;
+  const serverPaseo = {
+    agents: {
+      list: async () => {
+        throw new Error("overview must list sessions through the caller-scoped client");
+      },
+      ref: () => ({
+        timeline: {
+          refetch: async () => {
+            serverTimelineCalls++;
+            return {
+              entries: [
+                { item: { type: "assistant_message", text: "Digest from server.paseo" } },
+              ],
+            };
+          },
+        },
+      }),
+    },
+  };
+  const scopedClient = (id: string) => {
+    let disposed = false;
+    const guard = () => {
+      if (disposed) {
+        throw new Error(
+          "Caller-scoped context.paseo cannot be used after its handler returned; use the current handler's context.paseo or server.paseo.",
+        );
+      }
+    };
+    return {
+      dispose() {
+        disposed = true;
+      },
+      api: {
+        agents: {
+          list: async () => {
+            guard();
+            return {
+              entries: [entry(id)],
+              pageInfo: { hasMore: false },
+            };
+          },
+          ref: () => ({
+            timeline: {
+              refetch: async () => {
+                guard();
+                return { entries: [] };
+              },
+            },
+          }),
+        },
+      },
+    };
+  };
+
+  const build = createOverview({
+    paseo: serverPaseo,
+    env: env(dir),
+    home: dir,
+    nowMs: () => NOW_MS,
+    refresher: noRefresh,
+    accountQuotas: async () => ({ status: "ok", detail: null, reports: [] }),
+  });
+
+  const first = scopedClient("s1");
+  const r1 = await build({ paseo: first.api });
+  first.dispose();
+  assert.equal(r1.sources.paseo.status, "ok");
+  assert.deepEqual(
+    r1.rows.map((r) => r.ref),
+    ["s1"],
+  );
+  assert.equal(r1.rows[0].summary, "Digest from server.paseo");
+  assert.equal(serverTimelineCalls, 1);
+
+  const second = scopedClient("s2");
+  const r2 = await build({ paseo: second.api });
+  second.dispose();
+  assert.equal(r2.sources.paseo.status, "ok");
+  assert.deepEqual(
+    r2.rows.map((r) => r.ref),
+    ["s2"],
+  );
+  assert.equal(r2.rows[0].summary, "Digest from server.paseo");
+});

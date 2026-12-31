@@ -640,6 +640,61 @@ test("action services and review IDs stay isolated between SDK contexts", async 
   assert.equal(two.calls.length, 0);
 });
 
+test("scoped action services share reviews across per-call Paseo clients and isolate accounts (Paseo 0.23+)", async () => {
+  const state = fixture();
+  state.add("a");
+  let firstDisposed = false;
+  const scoped = (isFirst: boolean) =>
+    ({
+      agents: {
+        ref: (ref: string) => ({
+          refresh: async () => {
+            if (isFirst && firstDisposed)
+              throw new Error("Caller-scoped context.paseo disposed");
+            return state.api.agents.ref(ref).refresh();
+          },
+          send: async (text: string, options: unknown) => {
+            if (isFirst && firstDisposed)
+              throw new Error("Caller-scoped context.paseo disposed");
+            return state.api.agents.ref(ref).send(text, options as never);
+          },
+          archive: async () => {
+            if (isFirst && firstDisposed)
+              throw new Error("Caller-scoped context.paseo disposed");
+            return state.api.agents.ref(ref).archive();
+          },
+        }),
+        list: async (opts: unknown) => {
+          if (isFirst && firstDisposed)
+            throw new Error("Caller-scoped context.paseo disposed");
+          return state.api.agents.list(opts as never);
+        },
+      },
+      workspaces: state.api.workspaces,
+    }) as unknown as Pick<PaseoApi, "agents" | "workspaces">;
+
+  const forApi = createActionServices({ getSettings: () => testSettings });
+  const review = await forApi(scoped(true), "owner").prepare({
+    action: "continue",
+    targets: [target("a")],
+  });
+  firstDisposed = true;
+
+  // Another account cannot redeem the owner's review ID.
+  await assert.rejects(
+    forApi(scoped(false), "collaborator").act(actionRequest(review, "", false)),
+    /expired/,
+  );
+  assert.equal(state.calls.length, 0);
+
+  // The same account executes using its fresh per-call client without touching the disposed one.
+  const executed = await forApi(scoped(false), "owner").act(
+    actionRequest(review, "", false),
+  );
+  assert.equal(executed.results[0].status, "accepted");
+  assert.equal(state.calls.length, 1);
+});
+
 test("slash commands are sent verbatim, while paths and prose keep the context block", async () => {
   const f = fixture();
   f.add("a");
