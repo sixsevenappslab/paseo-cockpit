@@ -28,7 +28,8 @@ import {
 } from "./usage";
 
 export interface OverviewDeps {
-  paseo: PaseoReader;
+  /** Long-lived plugin client (Paseo 0.23+ `server.paseo`) or fallback test client. */
+  paseo?: PaseoReader;
   env?: NodeJS.ProcessEnv;
   home?: string;
   nowMs?: () => number;
@@ -55,7 +56,7 @@ const failed = (detail: string): SourceStatusT => ({
 /** Assembles the screen's data. Every source fails alone: its status says why, the rest keep going. */
 export function createOverview(
   deps: OverviewDeps,
-): (options?: { locale?: string }) => Promise<OverviewT> {
+): (options?: { locale?: string; paseo?: PaseoReader }) => Promise<OverviewT> {
   const env = deps.env ?? process.env;
   const home = deps.home ?? homedir();
   const now = deps.nowMs ?? Date.now;
@@ -153,16 +154,22 @@ export function createOverview(
       }
     }
 
+    const callPaseo = options.paseo ?? deps.paseo;
     const [paseo, logins, harness, accounts] = await Promise.allSettled([
-      listPaseoRows(deps.paseo, {
-        nowMs,
-        timeoutMs: deps.paseoTimeoutMs,
-        quotaNotice,
-        summary,
-        repository,
-        gitContext,
-        lang,
-      }),
+      callPaseo
+        ? listPaseoRows(callPaseo, {
+            nowMs,
+            timeoutMs: deps.paseoTimeoutMs,
+            quotaNotice,
+            summary,
+            repository,
+            gitContext,
+            lang,
+          })
+        : Promise.resolve({
+            rows: [],
+            source: failed(t(lang, "sessions.failGeneric")),
+          }),
       Promise.resolve().then(() => checkLogins({ home, nowMs, lang })),
       Promise.resolve().then(() => measureHarness({ root, home, env, lang })),
       Promise.resolve().then(accountQuotas),

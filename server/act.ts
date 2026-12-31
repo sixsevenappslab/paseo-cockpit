@@ -84,13 +84,16 @@ const fail = (message: string): never => {
   throw new ActionFailure(message);
 };
 
+type ActionsPaseoApi = Pick<PaseoApi, "agents" | "workspaces">;
+
 export function createActions(
-  paseo: Pick<PaseoApi, "agents" | "workspaces">,
+  defaultPaseo?: ActionsPaseoApi,
   options: {
     now?: () => number;
     timeoutMs?: number;
     budgetMs?: number;
     getSettings?: () => CockpitSettingsT;
+    locks?: Set<string>;
   } = {},
 ) {
   const now = options.now ?? Date.now;
@@ -106,14 +109,18 @@ export function createActions(
     string,
     { identity: string; started: number; pending: Promise<ActionResultT> }
   >();
-  const locks = new Set<string>();
+  const locks = options.locks ?? new Set<string>();
   async function bounded<T>(
     promise: Promise<T>,
     deadline: number,
     limitMs = timeoutMs,
   ): Promise<T> {
     const remaining = Math.min(limitMs, deadline - now());
-    if (remaining <= 0) throw new Error("deadline");
+    if (remaining <= 0) {
+      promise.catch(() => {});
+      throw new Error("deadline");
+    }
+    promise.catch(() => {});
     let timer: ReturnType<typeof setTimeout>;
     try {
       return await Promise.race([
@@ -127,6 +134,7 @@ export function createActions(
     }
   }
   async function snapshot(
+    paseo: ActionsPaseoApi,
     ref: string,
     deadline: number,
     lang: Language,
@@ -146,7 +154,11 @@ export function createActions(
       return fail(t(lang, "act.errArchived"));
     return agent;
   }
-  async function directory(deadline: number, lang: Language) {
+  async function directory(
+    paseo: ActionsPaseoApi,
+    deadline: number,
+    lang: Language,
+  ) {
     const agents: Snapshot[] = [];
     const cursors = new Set<string>();
     let cursor: string | undefined;
@@ -176,7 +188,11 @@ export function createActions(
     return agents;
   }
   /** Same setup Paseo's own /clear keeps: workspace, model, mode, thinking and options. */
-  function freshSession(agent: Snapshot, lang: Language) {
+  function freshSession(
+    paseo: ActionsPaseoApi,
+    agent: Snapshot,
+    lang: Language,
+  ) {
     const rawProvider = agent.provider?.trim() ?? "";
     const slash = rawProvider.indexOf("/");
     const hasCompoundProvider = slash > 0 && slash < rawProvider.length - 1;
@@ -220,15 +236,18 @@ export function createActions(
     return all.filter((agent) => agent.id !== ref && ids.has(agent.id));
   }
   async function inspect(
+    paseo: ActionsPaseoApi,
     action: ActionT,
     targets: { ref: string }[],
     deadline: number,
     lang: Language,
   ): Promise<PreparationT["targets"]> {
-    const all = archivesSession(action) ? await directory(deadline, lang) : [];
+    const all = archivesSession(action)
+      ? await directory(paseo, deadline, lang)
+      : [];
     const result: PreparationT["targets"] = [];
     for (const target of targets) {
-      const agent = await snapshot(target.ref, deadline, lang);
+      const agent = await snapshot(paseo, target.ref, deadline, lang);
       const children = archivesSession(action) ? descendants(agent.id, all) : [];
       if (!archivesSession(action) && agent.pendingPermissions.length)
         return fail(t(lang, "act.errPermission"));
@@ -269,9 +288,13 @@ export function createActions(
     if (!found) return fail(t(lang, "act.errShortcutMissing"));
     return found;
   }
-  async function prepare(input: unknown): Promise<PreparationT> {
+  async function prepare(
+    input: unknown,
+    paseo: ActionsPaseoApi | undefined = defaultPaseo,
+  ): Promise<PreparationT> {
     const request = PrepareInput.parse(input);
     const lang = langOf(request.locale);
+    if (!paseo) return fail(t(lang, "act.errReviewFailed"));
     prune();
     if (reviews.size >= 100) return fail(t(lang, "act.errTooManyReviews"));
     const shortcut =
@@ -281,6 +304,7 @@ export function createActions(
     let targets;
     try {
       targets = await inspect(
+        paseo,
         request.action,
         request.targets,
         now() + (options.budgetMs ?? 60000),
@@ -331,7 +355,10 @@ export function createActions(
     if (archivesSession(input.action) && !input.confirmArchive)
       return fail(t(lang, "act.errConfirmArchive"));
   }
-  async function execute(input: ActInputT): Promise<ActionResultT> {
+  async function execute(
+    input: ActInputT,
+    paseo: ActionsPaseoApi,
+  ): Promise<ActionResultT> {
     const lang = langOf(input.locale);
     const entry = reviews.get(input.reviewId);
     if (!entry || entry.used || entry.preparation.expiresAt <= now())
@@ -362,7 +389,13 @@ export function createActions(
       return promise;
     }
     try {
-      const fresh = await inspect(input.action, input.targets, deadline, lang);
+      const fresh = await inspect(
+        paseo,
+        input.action,
+        input.targets,
+        deadline,
+        lang,
+      );
       compare(entry.preparation, fresh, input, lang);
       const shortcut =
         input.action === "shortcut"
@@ -398,7 +431,13 @@ export function createActions(
         }
         let observed = target;
         try {
-          const check = await inspect(input.action, [target], deadline, lang);
+          const check = await inspect(
+            paseo,
+            input.action,
+            [target],
+            deadline,
+            lang,
+          );
           compare(
             { ...entry.preparation, targets: [target] },
             check,
@@ -423,9 +462,9 @@ export function createActions(
           if (archivesSession(input.action)) {
             if (input.action === "clear") {
               // Open the replacement first: if it fails, the old session stays untouched.
-              const agent = await snapshot(target.ref, deadline, lang);
+              const agent = await snapshot(paseo, target.ref, deadline, lang);
               await bounded(
-                track(freshSession(agent, lang)),
+                track(freshSession(paseo, agent, lang)),
                 deadline,
                 CREATE_TIMEOUT_MS,
               );
@@ -445,7 +484,13 @@ export function createActions(
             for (const child of target.children) {
               covered.add(child.ref);
               try {
-                const after = await snapshot(child.ref, deadline, lang, true);
+                const after = await snapshot(
+                  paseo,
+                  child.ref,
+                  deadline,
+                  lang,
+                  true,
+                );
                 const status = after.archivedAt
                   ? "archived"
                   : after.labels?.[PARENT_LABEL]
@@ -525,9 +570,13 @@ export function createActions(
       else refs.forEach((ref) => locks.delete(ref));
     }
   }
-  function act(input: unknown): Promise<ActionResultT> {
+  function act(
+    input: unknown,
+    paseo: ActionsPaseoApi | undefined = defaultPaseo,
+  ): Promise<ActionResultT> {
     const request = ActInput.parse(input);
     const lang = langOf(request.locale);
+    if (!paseo) return Promise.reject(new ActionFailure(t(lang, "act.errVerify")));
     prune();
     // Retain only a digest; never keep the message in the result cache.
     const identity = createHash("sha256")
@@ -541,7 +590,7 @@ export function createActions(
     }
     if (operations.size >= 100)
       return Promise.reject(new ActionFailure(t(lang, "act.errTooManyOps")));
-    const pending = execute(request);
+    const pending = execute(request, paseo);
     operations.set(request.operationId, { identity, started: now(), pending });
     return pending;
   }
@@ -551,12 +600,36 @@ export function createActions(
 export function createActionServices(
   options: { getSettings?: () => CockpitSettingsT } = {},
 ) {
-  const services = new WeakMap<object, ReturnType<typeof createActions>>();
-  return (paseo: Pick<PaseoApi, "agents" | "workspaces">) => {
-    let service = services.get(paseo);
+  const locks = new Set<string>();
+  const byApi = new WeakMap<object, ReturnType<typeof createActions>>();
+  const byScope = new Map<string, ReturnType<typeof createActions>>();
+  return (paseo: ActionsPaseoApi, scopeKey?: string) => {
+    if (scopeKey) {
+      let service = byScope.get(scopeKey);
+      if (service) {
+        // Refresh recency (LRU) so active accounts are not evicted first.
+        byScope.delete(scopeKey);
+        byScope.set(scopeKey, service);
+      } else {
+        if (byScope.size >= 100) byScope.delete(byScope.keys().next().value!);
+        service = createActions(undefined, {
+          getSettings: options.getSettings,
+          locks,
+        });
+        byScope.set(scopeKey, service);
+      }
+      return {
+        prepare: (input: unknown) => service.prepare(input, paseo),
+        act: (input: unknown) => service.act(input, paseo),
+      };
+    }
+    let service = byApi.get(paseo);
     if (!service) {
-      service = createActions(paseo, { getSettings: options.getSettings });
-      services.set(paseo, service);
+      service = createActions(paseo, {
+        getSettings: options.getSettings,
+        locks,
+      });
+      byApi.set(paseo, service);
     }
     return service;
   };

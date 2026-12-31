@@ -684,3 +684,63 @@ test("a job that Cockpit keeps rejecting before sending expires", async (t) => {
   assert.equal(ops.size, MAX_CHECKS, "each attempt is its own operation");
   assert.equal(f.sends.length, 0);
 });
+
+test("schedule preserves an already-attached long-lived client for background ticks (Paseo 0.23+)", async (t) => {
+  const cleanups: (() => void)[] = [];
+  t.after(() => cleanups.forEach((c) => c()));
+  const f = fixture(cleanups);
+  let scopedDisposed = false;
+  let scopedRefreshes = 0;
+  const scopedApi = {
+    agents: {
+      ref: (ref: string) => ({
+        refresh: async () => {
+          if (scopedDisposed)
+            throw new Error("Caller-scoped context.paseo disposed");
+          scopedRefreshes++;
+          return f.api.agents.ref(ref).refresh();
+        },
+        send: async () => {
+          throw new Error("background tick must not use the disposed RPC client");
+        },
+      }),
+    },
+  } as unknown as Pick<PaseoApi, "agents" | "workspaces">;
+
+  const s = createResumeScheduler({
+    dir: f.dir,
+    actionsFor: (api) => createActions(api, { now: f.now }),
+    execFile: async () => ({
+      stdout: JSON.stringify([
+        {
+          id: "claude:acct.1",
+          sourceId: "claude",
+          fetchedAt: iso(f.now()),
+          successfulAt: iso(f.now() + 200),
+          report: {
+            status: "available",
+            windows: [
+              win("five_hour", f.now() === NOW_MS ? 100 : 0, f.now() + H),
+              win("weekly", 40, f.now() + 72 * H),
+            ],
+          },
+        },
+      ]),
+    }),
+    now: f.now,
+    cli: { file: "/usr/bin/node", prefixArgs: ["/opt/paseo"] },
+    paseoHome: "/tmp/paseo-home",
+  });
+
+  // Attach long-lived server.paseo at startup, then schedule with a disposable per-RPC client.
+  s.attach(f.api);
+  const scheduled = await s.schedule(scopedApi, "a1");
+  scopedDisposed = true;
+  assert.ok(scheduled.job);
+  assert.equal(scopedRefreshes, 1);
+
+  f.advance(H + RESET_GRACE_MS);
+  await s.run();
+  assert.equal(s.list().jobs[0].status, "sent");
+  assert.equal(f.sends.length, 1);
+});
