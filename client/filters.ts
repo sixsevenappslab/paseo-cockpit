@@ -493,3 +493,20 @@ export function clearSessionFilters(filters: SessionFilters): SessionFilters {
     sort: filters.sort,
   };
 }
+
+const VALID_STATE_FILTERS = new Set<string>(STATE_FILTERS);
+
+/** Parses a comma-separated `states` screen param into valid, unique StateFilter tokens. */
+export function parseStateFilterParam(
+  raw: string | undefined,
+): StateFilter[] {
+  if (!raw) return [];
+  const seen = new Set<StateFilter>();
+  for (const part of raw.split(",")) {
+    const token = part.trim();
+    if (VALID_STATE_FILTERS.has(token)) {
+      seen.add(token as StateFilter);
+    }
+  }
+  return [...seen];
+}

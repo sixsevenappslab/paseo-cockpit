@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import { Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
 import {
@@ -32,6 +32,7 @@ import {
   sortRows,
   type HostOption,
   type SessionFilters,
+  type StateFilter,
 } from "./filters";
 import { resolveHarnessBrand } from "./harness-logos";
 import {
@@ -923,6 +924,8 @@ function GitLine({
   );
 }
 
+const APPLIED_FILTER_NONCES = new Set<string>();
+
 export function SessionsSection({
   theme,
   compact,
@@ -933,6 +936,7 @@ export function SessionsSection({
   collapsed = [],
   onToggleSection,
   projectsByKey,
+  externalStates,
 }: SectionProps & {
   overview: OverviewT;
   hosts?: readonly HostOption[];
@@ -940,9 +944,24 @@ export function SessionsSection({
   collapsed?: readonly SectionKeyT[];
   onToggleSection?: (key: SectionKeyT) => void;
   projectsByKey?: ReadonlyMap<string, ProjectRef>;
+  externalStates?: { states: StateFilter[]; nonce: string } | null;
 }) {
   const s = useStyles(theme, compact);
   const [filters, setFilters] = useState<SessionFilters>(DEFAULT_FILTERS);
+  useEffect(() => {
+    if (!externalStates || APPLIED_FILTER_NONCES.has(externalStates.nonce))
+      return;
+    if (APPLIED_FILTER_NONCES.size >= 200) {
+      APPLIED_FILTER_NONCES.delete(APPLIED_FILTER_NONCES.values().next().value!);
+    }
+    APPLIED_FILTER_NONCES.add(externalStates.nonce);
+    actions.clearSelection();
+    setFilters((prev) => ({
+      ...DEFAULT_FILTERS,
+      sort: prev.sort,
+      states: externalStates.states,
+    }));
+  }, [externalStates, actions]);
   const { rows, matchedCount, selectedOutsideFilter } = applySessionFilters(
     overview.rows,
     filters,

@@ -16,7 +16,7 @@ import {
   useTranslation,
   useWorkspaces,
 } from "@getpaseo/plugin/client";
-import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -57,8 +57,8 @@ import {
   harnessColumnsForWidth,
   REFRESH_MS,
   sidebarSessionCounts,
-  type SidebarCountItem,
 } from "./model";
+import { parseStateFilterParam } from "./filters";
 import {
   decodeLiveAgentGroups,
   encodeLiveAgentGroup,
@@ -373,86 +373,11 @@ function RunningSymbol({
   );
 }
 
-function SidebarCountBadge({
-  item,
-  theme,
-}: {
-  item: SidebarCountItem;
-  theme: PluginSidebarItemProps["theme"];
-}) {
-  const anchor = useRef<View>(null);
-  useLayoutEffect(() => {
-    if (!WEB) return;
-    const node = anchor.current as unknown as WebDomNode | null;
-    node?.setAttribute?.("title", item.label);
-  }, [item.label]);
-
-  const c = theme.colors;
-  const color =
-    item.count === 0
-      ? c.foregroundMuted
-      : item.kind === "blocked"
-        ? c.statusDanger
-        : item.kind === "review"
-          ? c.accent
-          : item.kind === "working"
-            ? c.statusSuccess
-            : c.foregroundMuted;
-
-  return (
-    <View
-      ref={anchor}
-      testID={`cockpit-sidebar-count-${item.kind}`}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 2,
-        opacity: item.count === 0 ? 0.45 : 1,
-      }}
-    >
-      {item.kind === "blocked" ? (
-        <Icon name="CircleAlert" size={12} color={color} />
-      ) : item.kind === "review" ? (
-        <View
-          style={{
-            width: 12,
-            height: 12,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <View
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: 3,
-              backgroundColor: color,
-            }}
-          />
-        </View>
-      ) : item.kind === "working" ? (
-        <RunningSymbol active={item.count > 0} color={color} size={12} />
-      ) : (
-        <Icon name="CircleCheck" size={12} color={color} />
-      )}
-      <Text
-        style={{
-          fontSize: 11,
-          fontWeight: item.count > 0 && item.kind !== "idle" ? "600" : "400",
-          color,
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {item.count}
-      </Text>
-    </View>
-  );
-}
-
 /** Tracks the last installation host seen by Cockpit surfaces so SidebarView shares its cache key. */
 let lastPluginHost: { id: string; label: string } | null = null;
 /** Survives SidebarView remounting (e.g. closing and reopening the compact drawer). */
 let sidebarViewMode: SidebarViewMode = "cockpit";
+let filterNonceSeq = 0;
 
 export function CockpitSidebarItem({
   host,
@@ -466,55 +391,328 @@ export function CockpitSidebarItem({
 
   const lang = useCockpitLanguage();
   const query = useCockpitOverview(host.id, lang);
+  const sessions = useMultiHostSessions(query.data, host, lang);
+  const overviewData = sessions.overview ?? query.data;
   const counts = useMemo(
-    () => (query.data ? sidebarSessionCounts(query.data.rows, lang) : null),
-    [lang, query.data],
+    () => (overviewData ? sidebarSessionCounts(overviewData.rows, lang) : null),
+    [lang, overviewData],
   );
-  const onOpen = () => openScreen({ screenId: "main" });
+  const active = currentScreen?.screenId === "main";
+  const c = theme.colors;
+  const hasError =
+    query.isError || overviewData?.sources.paseo.status === "unknown";
 
-  const visibleCounts = useMemo(
-    () =>
-      counts
-        ? counts.items.filter((item) => item.kind !== "idle" && item.count > 0)
-        : [],
-    [counts],
-  );
-  const trailing = (
-    <Pressable
-      onPress={onOpen}
-      hitSlop={6}
-      accessibilityRole="button"
-      accessibilityLabel={
-        counts
-          ? t(lang, "sidebar.openCockpitCounts", {
-              counts: counts.accessibilityLabel,
-            })
-          : t(lang, "sidebar.openCockpit")
-      }
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 4,
-        paddingVertical: 4,
-        marginVertical: -4,
-      }}
-    >
-      {visibleCounts.map((item) => (
-        <SidebarCountBadge key={item.kind} item={item} theme={theme} />
-      ))}
-      {visibleCounts.length === 0 ? (
-        <Icon name="Maximize2" size={12} color={theme.colors.foregroundMuted} />
-      ) : null}
-    </Pressable>
-  );
+  const openWithStates = (statesParam: string) =>
+    openScreen({
+      screenId: "main",
+      params: {
+        states: statesParam,
+        n: `${Date.now()}-${++filterNonceSeq}`,
+      },
+    });
+
+  const sessionCountLabel = counts
+    ? t(
+        lang,
+        counts.total === 1 ? "sidebar.sessionsOne" : "sidebar.sessionsMany",
+        { n: counts.total },
+      )
+    : null;
+
+  const primaryTiles = [
+    {
+      kind: "blocked" as const,
+      label: t(lang, "sidebar.cardAttention"),
+      count: counts?.blocked ?? null,
+      states: "waiting,blocked,error",
+      icon: (
+        <Icon
+          name="CircleAlert"
+          size={12}
+          color={
+            (counts?.blocked ?? 0) > 0 ? c.statusDanger : c.statusWarning
+          }
+        />
+      ),
+    },
+    {
+      kind: "working" as const,
+      label: t(lang, "sidebar.cardRunning"),
+      count: counts?.working ?? null,
+      states: "working",
+      icon: (
+        <RunningSymbol
+          active={(counts?.working ?? 0) > 0}
+          color={c.statusSuccess}
+          size={12}
+        />
+      ),
+    },
+    {
+      kind: "review" as const,
+      label: t(lang, "sidebar.cardReview"),
+      count: counts?.review ?? null,
+      states: "review",
+      icon: (
+        <View
+          style={{
+            width: 12,
+            height: 12,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <View
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: c.accent,
+            }}
+          />
+        </View>
+      ),
+    },
+  ];
+
+  const secondaryPills = [
+    {
+      kind: "reply" as const,
+      label: t(lang, "sidebar.cardReply"),
+      count: counts?.reply ?? null,
+      states: "reply",
+      icon: (
+        <Icon
+          name="MessageSquare"
+          size={13}
+          color={(counts?.reply ?? 0) > 0 ? c.accent : c.foregroundMuted}
+        />
+      ),
+    },
+    {
+      kind: "idle" as const,
+      label: t(lang, "sidebar.cardDone"),
+      count: counts?.idle ?? null,
+      states: "idle,dead",
+      icon: <Icon name="CircleCheck" size={13} color={c.statusSuccess} />,
+    },
+  ];
 
   return (
-    <SidebarRow
-      icon="LayoutDashboard"
-      active={currentScreen?.screenId === "main"}
-      trailing={trailing}
-      onPress={onOpen}
-    />
+    <View
+      testID="cockpit-sidebar-card"
+      style={{
+        backgroundColor: c.surface1,
+        borderColor: active ? c.accent : c.border,
+        borderWidth: 1,
+        borderRadius: 14,
+        padding: 12,
+        gap: 10,
+        marginVertical: 4,
+      }}
+    >
+      <Pressable
+        onPress={() => openWithStates("")}
+        accessibilityRole="button"
+        accessibilityLabel={
+          counts
+            ? t(lang, "sidebar.openCockpitCounts", {
+                counts: counts.accessibilityLabel,
+              })
+            : t(lang, "sidebar.openCockpit")
+        }
+        style={({ pressed }) => ({
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          opacity: pressed ? 0.72 : 1,
+        })}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "baseline",
+            gap: 6,
+            flex: 1,
+            minWidth: 0,
+          }}
+        >
+          <Text
+            numberOfLines={1}
+            style={{
+              fontSize: 15,
+              fontWeight: "700",
+              color: c.foreground,
+            }}
+          >
+            Cockpit
+          </Text>
+          {sessionCountLabel ? (
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 12,
+                fontWeight: "500",
+                color: c.foregroundMuted,
+                fontVariant: ["tabular-nums"],
+                flexShrink: 1,
+              }}
+            >
+              {sessionCountLabel}
+            </Text>
+          ) : null}
+        </View>
+        <Icon
+          name="LayoutDashboard"
+          size={16}
+          color={active ? c.accent : c.foregroundMuted}
+        />
+      </Pressable>
+
+      {hasError ? (
+        <Pressable
+          onPress={() => openWithStates("")}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 5,
+          }}
+        >
+          <Icon name="TriangleAlert" size={12} color={c.statusWarning} />
+          <Text
+            numberOfLines={1}
+            style={{
+              fontSize: 11,
+              color: c.statusWarning,
+              flexShrink: 1,
+            }}
+          >
+            {t(lang, "sidebar.errorCompact")}
+          </Text>
+        </Pressable>
+      ) : null}
+
+      <View style={{ flexDirection: "row", gap: 4 }}>
+        {primaryTiles.map((tile) => (
+          <Pressable
+            key={tile.kind}
+            testID={`cockpit-sidebar-count-${tile.kind}`}
+            onPress={() => openWithStates(tile.states)}
+            accessibilityRole="button"
+            accessibilityLabel={
+              tile.count !== null
+                ? t(lang, "sidebar.openFilter", {
+                    label: tile.label,
+                    n: tile.count,
+                  })
+                : t(lang, "sidebar.openCockpit")
+            }
+            style={({ pressed }) => ({
+              flex: 1,
+              minWidth: 0,
+              alignItems: "center",
+              gap: 3,
+              paddingVertical: 4,
+              paddingHorizontal: 2,
+              borderRadius: 10,
+              backgroundColor: pressed ? c.surface2 : "transparent",
+            })}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                maxWidth: "100%",
+              }}
+            >
+              {tile.icon}
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: 11,
+                  fontWeight: "500",
+                  color: c.foregroundMuted,
+                  flexShrink: 1,
+                }}
+              >
+                {tile.label}
+              </Text>
+            </View>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 18,
+                fontWeight: "700",
+                color: c.foreground,
+                opacity: tile.count === null ? 0.45 : 1,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {tile.count ?? "—"}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        {secondaryPills.map((pill) => (
+          <Pressable
+            key={pill.kind}
+            testID={`cockpit-sidebar-count-${pill.kind}`}
+            onPress={() => openWithStates(pill.states)}
+            accessibilityRole="button"
+            accessibilityLabel={
+              pill.count !== null
+                ? t(lang, "sidebar.openFilter", {
+                    label: pill.label,
+                    n: pill.count,
+                  })
+                : t(lang, "sidebar.openCockpit")
+            }
+            style={({ pressed }) => ({
+              flex: 1,
+              minWidth: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 5,
+              backgroundColor: c.surface2,
+              borderRadius: 10,
+              paddingVertical: 8,
+              paddingHorizontal: 8,
+              opacity: pressed ? 0.72 : 1,
+            })}
+          >
+            {pill.icon}
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 12,
+                fontWeight: "500",
+                color: c.foregroundMuted,
+                flexShrink: 1,
+              }}
+            >
+              {pill.label}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 13,
+                fontWeight: "700",
+                color: c.foreground,
+                opacity: pill.count === null ? 0.45 : 1,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {pill.count ?? "—"}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
   );
 }
 
@@ -789,6 +987,14 @@ function CockpitBody({
     void actions.open(row);
   }, [params, data, sessions.overview, actions]);
 
+  const externalStates = useMemo(
+    () =>
+      params.n && typeof params.states === "string"
+        ? { states: parseStateFilterParam(params.states), nonce: params.n }
+        : null,
+    [params.n, params.states],
+  );
+
   const styles = useMemo(
     () => ({
       content: {
@@ -837,6 +1043,7 @@ function CockpitBody({
               collapsed={sectionsFold.collapsed}
               onToggleSection={sectionsFold.toggle}
               projectsByKey={projectsByKey}
+              externalStates={externalStates}
             />
             {actions.resumeControls()}
             <QuotaSection {...props} columns={harnessColumns} overview={data} />

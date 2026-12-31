@@ -11,6 +11,7 @@ import {
   countActiveFilters,
   filtersCriteriaEqual,
   hasActiveFilters,
+  parseStateFilterParam,
   removeFilterChip,
   sortRows,
   toggleFilterValue,
@@ -291,4 +292,19 @@ test("availableHarnesses, availableProjects, chips, remove, and clear behave cle
 
   assert.deepEqual(toggleFilterValue(["claude"], "codex"), ["claude", "codex"]);
   assert.deepEqual(toggleFilterValue(["claude", "codex"], "claude"), ["codex"]);
+});
+
+test("parseStateFilterParam parses valid unique state tokens and ignores invalid input", () => {
+  assert.deepEqual(parseStateFilterParam(undefined), []);
+  assert.deepEqual(parseStateFilterParam(""), []);
+  assert.deepEqual(parseStateFilterParam("working"), ["working"]);
+  assert.deepEqual(
+    parseStateFilterParam(" waiting, blocked , error, blocked, bogus "),
+    ["waiting", "blocked", "error"],
+  );
+  assert.deepEqual(parseStateFilterParam("reply,idle,dead"), [
+    "reply",
+    "idle",
+    "dead",
+  ]);
 });

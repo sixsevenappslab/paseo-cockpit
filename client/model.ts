@@ -107,9 +107,11 @@ export interface SidebarCountItem {
 }
 
 export interface SidebarSessionCounts {
+  total: number;
   blocked: number;
   review: number;
   working: number;
+  reply: number;
   idle: number;
   items: SidebarCountItem[];
   accessibilityLabel: string;
@@ -132,6 +134,7 @@ export function sidebarSessionCounts(
   const review = rows.filter(
     (row) => row.state === "review" && !isWorking(row),
   ).length;
+  const reply = rows.filter(needsReply).length;
   const idle = rows.filter(
     (row) => (row.state === "idle" || row.state === "dead") && !isWorking(row),
   ).length;
@@ -166,9 +169,11 @@ export function sidebarSessionCounts(
     },
   ];
   return {
+    total: rows.length,
     blocked,
     review,
     working,
+    reply,
     idle,
     items,
     accessibilityLabel: items.map((item) => item.label).join(", "),
