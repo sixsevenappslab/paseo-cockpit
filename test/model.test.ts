@@ -592,14 +592,16 @@ test("sidebarSessionCounts groups blocked, review, working and idle sessions in 
     row({ ref: "1", state: "blocked" }),
     row({ ref: "2", state: "waiting" }),
     row({ ref: "3", state: "error" }),
-    row({ ref: "4", state: "review" }),
+    row({ ref: "4", state: "review", replyHint: { kind: "ok", label: "Ready: OK" } }),
     row({ ref: "5", state: "working" }),
     row({ ref: "6", state: "idle", activeSubagents: 1 }),
     row({ ref: "7", state: "idle" }),
   ]);
+  assert.equal(counts.total, 7);
   assert.equal(counts.blocked, 3);
   assert.equal(counts.review, 1);
   assert.equal(counts.working, 2);
+  assert.equal(counts.reply, 2);
   assert.equal(counts.idle, 1);
   assert.deepEqual(
     counts.items.map((item) => [item.kind, item.count]),
