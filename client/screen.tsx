@@ -512,7 +512,7 @@ export function CockpitSidebarItem({
       }}
     >
       <Pressable
-        onPress={() => openWithStates("")}
+        onPress={() => openWithStates("all")}
         accessibilityRole="button"
         accessibilityLabel={
           counts
@@ -572,14 +572,16 @@ export function CockpitSidebarItem({
 
       {hasError ? (
         <Pressable
-          onPress={() => openWithStates("")}
+          onPress={() => openWithStates("all")}
+          accessibilityRole="button"
+          accessibilityLabel={t(lang, "sidebar.errorCompact")}
           style={{
             flexDirection: "row",
             alignItems: "center",
             gap: 5,
           }}
         >
-          <Icon name="TriangleAlert" size={12} color={c.statusWarning} />
+          <Icon name="CircleAlert" size={12} color={c.statusWarning} />
           <Text
             numberOfLines={1}
             style={{
